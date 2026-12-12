@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Copy, ExternalLink, MonitorPlay, Radio, RefreshCw, Settings2, Smartphone, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { BookMarked, Copy, ExternalLink, MonitorPlay, Radio, RefreshCw, Settings2, Smartphone, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { buzz, currentRound, setMuted, submitAnswer, syncTeams, tick } from '@/lib/engine';
 import { freshLive } from '@/lib/defaults';
-import { loadCompetition, loadLive, loadRoom, newRoom, saveCompetition, saveLive, type Room } from '@/lib/storage';
+import { loadBanks, loadCompetition, loadLive, loadRoom, newRoom, saveBanks, saveCompetition, saveLive, type Room } from '@/lib/storage';
 import { HostLink, onlineAvailable, toPadState, type ClientMsg, type LinkStatus } from '@/lib/sync';
-import type { Competition, Live } from '@/lib/types';
+import type { Bank, Competition, Live } from '@/lib/types';
+import { BankManager } from './Banks';
 import { LiveConsole } from './LiveConsole';
 import { Setup } from './Setup';
 import './host.css';
@@ -18,7 +19,8 @@ export default function HostApp() {
   const [comp, setComp] = useState<Competition | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
-  const [tab, setTab] = useState<'live' | 'setup'>('live');
+  const [tab, setTab] = useState<'live' | 'setup' | 'banks'>('live');
+  const [banks, setBanks] = useState<Bank[] | null>(null);
   const [status, setStatus] = useState<LinkStatus>('connecting');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -38,6 +40,7 @@ export default function HostApp() {
     setComp(c);
     setLive(l);
     setRoom(loadRoom());
+    setBanks(loadBanks());
   }, []);
 
   const flash = useCallback((msg: string) => {
@@ -84,6 +87,17 @@ export default function HostApp() {
     }
   }, []);
 
+  const updateBanks = useCallback((fn: (b: Bank[]) => Bank[]) => setBanks((b) => fn(b ?? [])), []);
+
+  useEffect(() => {
+    if (!banks) return;
+    const t = setTimeout(() => {
+      const err = saveBanks(banks);
+      if (err) setSaveError(err);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [banks]);
+
   const resetShow = useCallback(() => {
     const c = compRef.current;
     const cur = liveRef.current;
@@ -104,7 +118,7 @@ export default function HostApp() {
       const team = c.teams.find((t) => t.key && t.key.toLowerCase() === key);
       if (!team) return false;
       if (currentRound(c, l)?.type !== 'buzzer' || l.phase !== 'open') return false;
-      apply((x, now) => buzz(x, team.id, now));
+      apply((x, now) => buzz(c, x, team.id, now));
       return true;
     },
     [apply],
@@ -119,7 +133,7 @@ export default function HostApp() {
       if (m.t === 'hello') return;
       if (!c.teams.some((t) => t.id === m.teamId)) return;
       const type = currentRound(c, l)?.type;
-      if (m.t === 'buzz' && type === 'buzzer') apply((x, now) => buzz(x, m.teamId, now));
+      if (m.t === 'buzz' && type === 'buzzer') apply((x, now) => buzz(c, x, m.teamId, now));
       if (m.t === 'answer' && type === 'mcq') apply((x, now) => submitAnswer(x, m.teamId, m.choice, now));
     },
     [apply, handleTeamKey],
@@ -169,7 +183,7 @@ export default function HostApp() {
     return () => clearInterval(id);
   }, [apply]);
 
-  if (!comp || !live || !room) return <div className="h-boot">Loading Showdown…</div>;
+  if (!comp || !live || !room || !banks) return <div className="h-boot">Loading Showdown…</div>;
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const online = onlineAvailable();
@@ -194,6 +208,9 @@ export default function HostApp() {
           </button>
           <button className={tab === 'setup' ? 'on' : ''} onClick={() => setTab('setup')}>
             <Settings2 size={16} /> Setup
+          </button>
+          <button className={tab === 'banks' ? 'on' : ''} onClick={() => setTab('banks')}>
+            <BookMarked size={16} /> Question bank
           </button>
         </div>
         <div className="h-room" title="Room code — phones join with this">
@@ -231,11 +248,9 @@ export default function HostApp() {
 
       {saveError && <div className="h-banner bad">{saveError}</div>}
 
-      {tab === 'live' ? (
-        <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} />
-      ) : (
-        <Setup comp={comp} updateComp={updateComp} flash={flash} />
-      )}
+      {tab === 'live' && <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} />}
+      {tab === 'setup' && <Setup comp={comp} updateComp={updateComp} banks={banks} updateBanks={updateBanks} flash={flash} />}
+      {tab === 'banks' && <BankManager banks={banks} updateBanks={updateBanks} flash={flash} />}
 
       {toast && <div className="h-toast">{toast}</div>}
     </div>

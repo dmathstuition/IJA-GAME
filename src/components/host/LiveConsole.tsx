@@ -7,6 +7,7 @@ import {
   adjustScore,
   awardDirected,
   buzz,
+  canPass,
   currentQuestion,
   currentRound,
   judgeBuzz,
@@ -84,6 +85,7 @@ function primaryAction(comp: Competition, live: Live): Action | null {
   if (live.phase === 'revealed') return next;
   switch (r.type) {
     case 'buzzer':
+      if (live.phase === 'reading' && r.bonusOn && live.lockedOut.length) return { label: 'Reveal answer', run: (l) => reveal(l) };
       if (live.phase === 'reading') return { label: 'Open buzzers', run: (l, n) => openBuzzers(comp, l, n) };
       if (live.phase === 'open') return { label: 'Reveal answer', run: (l) => reveal(l) };
       return null;
@@ -107,7 +109,7 @@ function judge(comp: Competition, live: Live, correct: boolean): Action | null {
   if (r.type === 'rapid' && live.rapid?.running) return { label: '', run: (l, n) => rapidMark(comp, l, correct, n) };
   if (r.type === 'theory' && r.theoryMode === 'directed' && live.directedTo && (live.phase === 'reading' || live.phase === 'open')) {
     if (correct) return { label: '', run: (l, n) => awardDirected(comp, l, l.isBonus ? r.bonus : pointsFor(r, currentQuestion(comp, l)), n) };
-    return live.isBonus ? { label: '', run: (l) => reveal(l) } : { label: '', run: (l) => passBonus(comp, l) };
+    return { label: '', run: (l, n) => passBonus(comp, l, n) };
   }
   return null;
 }
@@ -270,7 +272,7 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey }: P
               <TimerControls live={live} apply={apply} />
             </div>
 
-            {round.type === 'buzzer' && <BuzzerControls comp={comp} live={live} apply={apply} />}
+            {round.type === 'buzzer' && <BuzzerControls comp={comp} live={live} apply={apply} round={round} />}
             {round.type === 'mcq' && <McqControls comp={comp} live={live} apply={apply} />}
             {round.type === 'rapid' && <RapidControls comp={comp} live={live} apply={apply} round={round} />}
             {round.type === 'theory' && <TheoryControls comp={comp} live={live} apply={apply} round={round} />}
@@ -354,22 +356,24 @@ function TimerControls({ live, apply }: { live: Live; apply: Apply }) {
 }
 
 // ── buzzer ───────────────────────────────────────────────────────────────────
-function BuzzerControls({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+function BuzzerControls({ comp, live, apply, round }: { comp: Competition; live: Live; apply: Apply; round: Round }) {
   const buzzed = comp.teams.find((t) => t.id === live.buzzedTeam);
   return (
     <section className="h-card">
-      <h3>Buzzers</h3>
+      <h3>
+        Buzzers <small className="h-muted">{round.bonusOn ? `wrong answers pass to the next team (${live.passes}/${round.bonusPasses})` : 'wrong answers re-open the buzzers'}</small>
+      </h3>
       {buzzed ? (
         <div className="h-judge" style={{ ['--tc' as string]: buzzed.color }}>
           <div>
-            <small>Answering now</small>
+            <small>{live.isBonus ? `BONUS (${round.bonus} pts) — answering now` : 'Answering now'}</small>
             <b>{buzzed.name}</b>
           </div>
           <button className="h-btn good" onClick={() => apply((l, n) => judgeBuzz(comp, l, true, n))}>
             <Check size={18} /> Correct <kbd>C</kbd>
           </button>
           <button className="h-btn bad" onClick={() => apply((l, n) => judgeBuzz(comp, l, false, n))}>
-            <X size={18} /> Wrong <kbd>X</kbd>
+            <X size={18} /> {canPass(comp, live) ? 'Wrong — pass bonus' : 'Wrong'} <kbd>X</kbd>
           </button>
         </div>
       ) : (
@@ -380,7 +384,7 @@ function BuzzerControls({ comp, live, apply }: { comp: Competition; live: Live; 
           const out = live.lockedOut.includes(t.id);
           const order = live.buzzOrder.indexOf(t.id);
           return (
-            <button key={t.id} className="h-teambtn" disabled={live.phase !== 'open' || out} style={{ ['--tc' as string]: t.color }} onClick={() => apply((l, n) => buzz(l, t.id, n))} title="Buzz in for this team">
+            <button key={t.id} className="h-teambtn" disabled={live.phase !== 'open' || out} style={{ ['--tc' as string]: t.color }} onClick={() => apply((l, n) => buzz(comp, l, t.id, n))} title="Buzz in for this team">
               <b>{t.short}</b>
               <small>{out ? 'locked out' : order >= 0 ? `buzzed #${order + 1}` : t.key ? `key ${t.key}` : 'tap to buzz'}</small>
             </button>
@@ -518,6 +522,7 @@ function TheoryControls({ comp, live, apply, round }: { comp: Competition; live:
     <section className="h-card">
       <h3>
         Directed question {live.isBonus && <span className="h-chip hot">BONUS · {round.bonus} marks</span>}
+        <small className="h-muted">{round.bonusOn ? `bonus passes ${live.passes}/${round.bonusPasses}` : 'bonus off'}</small>
       </h3>
       <div className="h-row wrap">
         <span className="h-muted">For:</span>
@@ -541,11 +546,9 @@ function TheoryControls({ comp, live, apply, round }: { comp: Competition; live:
             <button className="h-btn ghost sm" disabled={live.phase === 'open'} onClick={() => apply((l, n) => startThinking(comp, l, n))}>
               Start {live.isBonus ? 'bonus' : 'thinking'} time
             </button>
-            {!live.isBonus && (
-              <button className="h-btn bad sm" onClick={() => apply((l) => passBonus(comp, l))}>
-                Wrong — pass as bonus <kbd>X</kbd>
-              </button>
-            )}
+            <button className="h-btn bad sm" onClick={() => apply((l, n) => passBonus(comp, l, n))}>
+              {canPass(comp, live) ? 'Wrong — pass as bonus' : 'Wrong — reveal answer'} <kbd>X</kbd>
+            </button>
             <button className="h-btn ghost sm" onClick={() => apply((l) => reveal(l))}>
               Reveal answer
             </button>

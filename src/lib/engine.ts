@@ -6,9 +6,6 @@
 import type { Choice, Competition, Live, Phase, Question, Round, Scene, Timer } from './types';
 import { uid } from './defaults';
 
-/** Seconds a team gets to answer after winning the buzz. */
-export const ANSWER_SECS = 10;
-
 const bump = (live: Live, patch: Partial<Live>): Live => ({ ...live, ...patch, rev: live.rev + 1 });
 
 // ── timers ───────────────────────────────────────────────────────────────────
@@ -91,7 +88,28 @@ function cleared(phase: Phase = 'idle'): Partial<Live> {
     correctTeams: [],
     marks: {},
     isBonus: false,
+    bonusFrom: null,
+    passes: 0,
   };
+}
+
+/** Next team in running order after `fromId`, skipping `exclude`. */
+function nextTeam(comp: Competition, fromId: string, exclude: string[]): string | null {
+  const n = comp.teams.length;
+  const i = comp.teams.findIndex((t) => t.id === fromId);
+  for (let k = 1; k < n; k++) {
+    const t = comp.teams[(i + k + n) % n];
+    if (!exclude.includes(t.id)) return t.id;
+  }
+  return null;
+}
+
+/** Can the current question still be passed on as a bonus? */
+export function canPass(comp: Competition, live: Live): boolean {
+  const round = currentRound(comp, live);
+  const holder = live.buzzedTeam ?? live.directedTo;
+  if (!round?.bonusOn || !holder || live.passes >= round.bonusPasses) return false;
+  return !!nextTeam(comp, holder, [...live.lockedOut, holder]);
 }
 
 /** Default rotation for directed questions: question n goes to team n mod N. */
@@ -137,13 +155,13 @@ export function openBuzzers(comp: Competition, live: Live, now: number): Live {
   return bump(live, { scene: 'question', phase: 'open', buzzedTeam: null, timer: startTimer(timeFor(round, currentQuestion(comp, live)), now) });
 }
 
-export function buzz(live: Live, teamId: string, now: number): Live {
+export function buzz(comp: Competition, live: Live, teamId: string, now: number): Live {
   if (live.phase !== 'open' || live.buzzedTeam || live.lockedOut.includes(teamId)) return live;
   return bump(live, {
     phase: 'buzzed',
     buzzedTeam: teamId,
     buzzOrder: [...live.buzzOrder, teamId],
-    timer: startTimer(ANSWER_SECS, now),
+    timer: startTimer(comp.settings.answerSecs, now),
     buzzSeq: live.buzzSeq + 1,
   });
 }
@@ -154,10 +172,31 @@ export function judgeBuzz(comp: Competition, live: Live, correct: boolean, now: 
   if (!round || !team || live.phase !== 'buzzed') return live;
   const q = currentQuestion(comp, live);
   if (correct) {
-    return bump(live, { ...withAward(live, team, pointsFor(round, q), now), phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null });
+    const pts = live.isBonus ? round.bonus : pointsFor(round, q);
+    return bump(live, { ...withAward(live, team, pts, now), phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null });
   }
   const lockedOut = [...live.lockedOut, team];
-  const penalised = withAward(live, team, -round.penalty, now);
+  // Bonus attempts are never penalised; optionally never push a score below zero.
+  let pen = live.isBonus ? 0 : round.penalty;
+  if (!comp.settings.allowNegative) pen = Math.min(pen, Math.max(0, live.scores[team] ?? 0));
+  const penalised = withAward(live, team, -pen, now);
+  if (round.bonusOn) {
+    const next = live.passes < round.bonusPasses ? nextTeam(comp, team, lockedOut) : null;
+    if (next) {
+      return bump(live, {
+        ...penalised,
+        lockedOut,
+        buzzedTeam: next,
+        isBonus: true,
+        passes: live.passes + 1,
+        bonusSeq: live.bonusSeq + 1,
+        bonusFrom: team,
+        phase: 'buzzed',
+        timer: startTimer(round.bonusTime, now),
+      });
+    }
+    return bump(live, { ...penalised, lockedOut, buzzedTeam: null, phase: 'reading', timer: null });
+  }
   const everyoneOut = comp.teams.every((t) => lockedOut.includes(t.id));
   return bump(live, {
     ...penalised,
@@ -250,7 +289,7 @@ export function rapidMark(comp: Competition, live: Live, correct: boolean, now: 
 export function startThinking(comp: Competition, live: Live, now: number): Live {
   const round = currentRound(comp, live);
   if (!round) return live;
-  const secs = live.isBonus ? Math.min(30, timeFor(round, currentQuestion(comp, live))) : timeFor(round, currentQuestion(comp, live));
+  const secs = live.isBonus && round.bonusTime > 0 ? round.bonusTime : timeFor(round, currentQuestion(comp, live));
   return bump(live, { scene: 'question', phase: 'open', timer: startTimer(secs, now) });
 }
 
@@ -271,12 +310,24 @@ export function awardDirected(comp: Competition, live: Live, marks: number, now:
   return reveal(setMarks(comp, live, live.directedTo, marks, now));
 }
 
-/** Directed answer was wrong — pass to the next team as a bonus. */
-export function passBonus(comp: Competition, live: Live): Live {
-  if (!live.directedTo || comp.teams.length < 2) return live;
-  const i = comp.teams.findIndex((t) => t.id === live.directedTo);
-  const next = comp.teams[(i + 1) % comp.teams.length].id;
-  return bump(live, { directedTo: next, isBonus: true, phase: 'reading', timer: null, lockedOut: [...live.lockedOut, live.directedTo] });
+/** Directed answer was wrong — pass to the next team as a bonus (or reveal when no passes are left). */
+export function passBonus(comp: Competition, live: Live, now: number): Live {
+  const round = currentRound(comp, live);
+  const from = live.directedTo;
+  if (!round || !from) return live;
+  const lockedOut = [...live.lockedOut, from];
+  if (!canPass(comp, live)) return reveal(bump(live, { lockedOut }));
+  const next = nextTeam(comp, from, lockedOut)!;
+  return bump(live, {
+    directedTo: next,
+    isBonus: true,
+    passes: live.passes + 1,
+    bonusSeq: live.bonusSeq + 1,
+    bonusFrom: from,
+    lockedOut,
+    phase: round.bonusTime > 0 ? 'open' : 'reading',
+    timer: startTimer(round.bonusTime, now),
+  });
 }
 
 export function setDirected(live: Live, teamId: string): Live {

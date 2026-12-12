@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { MonitorPlay, Wifi } from 'lucide-react';
 import { currentRound, remainingMs } from '@/lib/engine';
-import { sfx, unlockAudio } from '@/lib/sound';
+import { normalizeCompetition } from '@/lib/defaults';
+import { setVolume, sfx, unlockAudio } from '@/lib/sound';
 import { loadRoom } from '@/lib/storage';
 import { ViewerLink, type LinkStatus } from '@/lib/sync';
 import type { Competition, Live } from '@/lib/types';
@@ -15,11 +16,18 @@ function useShowSounds(comp: Competition | null, live: Live | null, enabled: boo
   const prev = useRef<Live | null>(null);
   const liveRef = useRef(live);
   liveRef.current = live;
+  const ticksRef = useRef(true);
+  ticksRef.current = comp?.settings.ticks ?? true;
+  const soundOn = enabled && (comp?.settings.sound ?? true);
+
+  useEffect(() => {
+    if (comp) setVolume(comp.settings.volume);
+  }, [comp]);
 
   useEffect(() => {
     const before = prev.current;
     prev.current = live;
-    if (!enabled || !comp || !live || !before || live.muted) return;
+    if (!soundOn || !comp || !live || !before || live.muted) return;
     const round = currentRound(comp, live);
     const sameQ = before.roundIdx === live.roundIdx && before.qIdx === live.qIdx;
 
@@ -31,24 +39,26 @@ function useShowSounds(comp: Competition | null, live: Live | null, enabled: boo
       } else sfx.whoosh();
     } else if (live.scene === 'question' && !sameQ && round?.type !== 'rapid') sfx.whoosh();
 
+    const passed = sameQ && live.bonusSeq > before.bonusSeq;
     if (live.buzzSeq > before.buzzSeq) sfx.buzz();
     else if (sameQ && live.lockedOut.length > before.lockedOut.length) sfx.wrong();
+    if (passed) setTimeout(() => liveRef.current && !liveRef.current.muted && sfx.bonus(), 520);
 
     if (live.rapid && before.rapid && live.rapid.teamId === before.rapid.teamId) {
       if (live.rapid.correct > before.rapid.correct) sfx.points();
       if (live.rapid.wrong > before.rapid.wrong) sfx.wrong();
     }
 
-    if (live.phase === 'open' && before.phase !== 'open' && before.phase !== 'buzzed') sfx.reveal();
+    if (live.phase === 'open' && before.phase !== 'open' && before.phase !== 'buzzed' && !passed) sfx.reveal();
     if (live.phase === 'revealed' && before.phase !== 'revealed' && round?.type !== 'rapid') {
       if (live.correctTeams.length) sfx.correct();
       else sfx.reveal();
     } else if (live.phase === 'revealed' && live.correctTeams.length > before.correctTeams.length) sfx.correct();
-  }, [comp, live, enabled]);
+  }, [comp, live, soundOn]);
 
   // Countdown ticks for the last five seconds, and a horn at zero.
   useEffect(() => {
-    if (!enabled) return;
+    if (!soundOn) return;
     let lastSec = -1;
     let lastEnd: number | null = null;
     const id = setInterval(() => {
@@ -63,10 +73,10 @@ function useShowSounds(comp: Competition | null, live: Live | null, enabled: boo
       lastSec = sec;
       if (first && sec > 0) return;
       if (sec === 0) sfx.timeUp();
-      else if (sec <= 5) sfx.tickUrgent();
+      else if (sec <= 5 && ticksRef.current) sfx.tickUrgent();
     }, 80);
     return () => clearInterval(id);
-  }, [enabled, skew]);
+  }, [soundOn, skew]);
 }
 
 export default function DisplayApp() {
@@ -91,7 +101,7 @@ export default function DisplayApp() {
       (m) => {
         const s = m.now - Date.now();
         if (skewRef.current === null || Math.abs(s - skewRef.current) > 400) (skewRef.current = s), setSkew(s);
-        if (m.t === 'config') setComp(m.cfg);
+        if (m.t === 'config') setComp(normalizeCompetition(m.cfg));
         else if (m.t === 'live' && m.live.rev >= revRef.current) {
           revRef.current = m.live.rev;
           setLive(m.live);

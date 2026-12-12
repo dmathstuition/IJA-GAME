@@ -3,6 +3,13 @@
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let volume = 0.8;
+
+/** 0–1. Applies now if audio is unlocked, otherwise when it is. */
+export function setVolume(v: number) {
+  volume = Math.max(0, Math.min(1, v));
+  if (master) master.gain.value = 0.7 * volume;
+}
 
 /** Must be called from a user gesture once (browsers block autoplay). */
 export function unlockAudio() {
@@ -12,7 +19,7 @@ export function unlockAudio() {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.55;
+    master.gain.value = 0.7 * volume;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') void ctx.resume();
@@ -81,6 +88,11 @@ export const sfx = {
     tone(440, 0, 0.9, 'sawtooth', 0.22);
     tone(554, 0, 0.9, 'sawtooth', 0.16);
     tone(659, 0, 0.9, 'sawtooth', 0.12);
+  },
+  bonus: () => {
+    noise(0, 0.45, 0.16, 400, 6000, 0.9);
+    [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.12 + i * 0.07, 0.3, 'square', 0.1));
+    tone(1319, 0.45, 0.6, 'triangle', 0.18, 1760);
   },
   sting: () => {
     noise(0, 0.4, 0.2, 200, 3000, 0.7);

@@ -1,64 +1,32 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, FileUp, ImagePlus, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
-import { newRound, newTeam, ROUND_LABEL, sampleCompetition, uid } from '@/lib/defaults';
-import { compressImage, downloadJson, parseQuestionImport, slug } from '@/lib/storage';
+import { ArrowDown, ArrowUp, BookMarked, Download, Gift, Library, Plus, RotateCcw, Settings2, Trash2, Upload } from 'lucide-react';
+import { DEFAULT_SETTINGS, newRound, newTeam, ROUND_LABEL, sampleCompetition, uid } from '@/lib/defaults';
+import { downloadJson, parseQuestionImport, slug } from '@/lib/storage';
 import { THEMES } from '@/lib/theme';
-import { CHOICES, type Competition, type Question, type Round, type RoundType, type Team, type ThemeId } from '@/lib/types';
+import type { Bank, Competition, Round, RoundType, ShowSettings, Team, ThemeId } from '@/lib/types';
+import { AddFromBank, addToBank, bankToRoundQuestion, newBank, SaveToBank, type UpdateBanks } from './Banks';
+import { ImagePick, move, QuestionList } from './QuestionList';
 
-type Props = { comp: Competition; updateComp: (fn: (c: Competition) => Competition) => void; flash: (m: string) => void };
-
-const move = <T,>(arr: T[], i: number, d: number) => {
-  const j = i + d;
-  if (j < 0 || j >= arr.length) return arr;
-  const next = [...arr];
-  [next[i], next[j]] = [next[j], next[i]];
-  return next;
+type Props = {
+  comp: Competition;
+  updateComp: (fn: (c: Competition) => Competition) => void;
+  banks: Bank[];
+  updateBanks: UpdateBanks;
+  flash: (m: string) => void;
 };
 
-function ImagePick({ value, onChange, size = 320, label }: { value?: string; onChange: (v: string | undefined) => void; size?: number; label: string }) {
-  const ref = useRef<HTMLInputElement>(null);
-  return (
-    <div className="s-img">
-      {value ? (
-        <>
-          <img src={value} alt="" />
-          <button className="h-icon" onClick={() => onChange(undefined)} title="Remove image">
-            <X size={13} />
-          </button>
-        </>
-      ) : (
-        <button className="h-icon" onClick={() => ref.current?.click()} title={label}>
-          <ImagePlus size={15} />
-        </button>
-      )}
-      <input
-        ref={ref}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={async (e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (!f) return;
-          try {
-            onChange(await compressImage(f, size));
-          } catch (err) {
-            alert((err as Error).message);
-          }
-        }}
-      />
-    </div>
-  );
-}
+const num = (v: string) => Math.max(0, Number(v) || 0);
 
-export function Setup({ comp, updateComp, flash }: Props) {
+export function Setup({ comp, updateComp, banks, updateBanks, flash }: Props) {
   const set = (patch: Partial<Competition>) => updateComp((c) => ({ ...c, ...patch }));
+  const setS = (patch: Partial<ShowSettings>) => updateComp((c) => ({ ...c, settings: { ...c.settings, ...patch } }));
   const setTeam = (id: string, patch: Partial<Team>) => updateComp((c) => ({ ...c, teams: c.teams.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
   const setRound = (id: string, fn: (r: Round) => Round) => updateComp((c) => ({ ...c, rounds: c.rounds.map((r) => (r.id === id ? fn(r) : r)) }));
   const [open, setOpen] = useState<string | null>(comp.rounds[0]?.id ?? null);
   const backupRef = useRef<HTMLInputElement>(null);
+  const st = comp.settings;
 
   const importBackup = async (file: File) => {
     const res = parseQuestionImport(await file.text());
@@ -111,6 +79,48 @@ export function Setup({ comp, updateComp, flash }: Props) {
                 );
               })}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── show settings ── */}
+      <section className="h-card">
+        <h3>
+          <Settings2 size={15} /> Show settings
+        </h3>
+        <div className="s-settings">
+          <div className="s-set-group">
+            <div className="s-lbl">Rules</div>
+            <label className="s-mini">
+              Answer time after a buzz (s)
+              <input className="h-input num" type="number" min={3} value={st.answerSecs} onChange={(e) => setS({ answerSecs: Math.max(3, num(e.target.value)) })} />
+            </label>
+            <Toggle on={st.allowNegative} set={(allowNegative) => setS({ allowNegative })} label="Penalties can take scores below zero" />
+          </div>
+          <div className="s-set-group">
+            <div className="s-lbl">Sound</div>
+            <Toggle on={st.sound} set={(sound) => setS({ sound })} label="Sound effects" />
+            <label className={`s-mini${st.sound ? '' : ' off'}`}>
+              Volume
+              <input type="range" min={0} max={1} step={0.05} value={st.volume} disabled={!st.sound} onChange={(e) => setS({ volume: Number(e.target.value) })} />
+              <small className="h-muted">{Math.round(st.volume * 100)}%</small>
+            </label>
+            <Toggle on={st.ticks} set={(ticks) => setS({ ticks })} label="Countdown ticks (last 5 seconds)" disabled={!st.sound} />
+          </div>
+          <div className="s-set-group">
+            <div className="s-lbl">Animation</div>
+            <div className="s-seg">
+              <button className={st.motion === 'full' ? 'on' : ''} onClick={() => setS({ motion: 'full' })}>
+                Full motion
+              </button>
+              <button className={st.motion === 'lite' ? 'on' : ''} onClick={() => setS({ motion: 'lite' })} title="Calmer background, fewer particles — for older laptops / projectors">
+                Lite
+              </button>
+            </div>
+            <Toggle on={st.buzzFlash} set={(buzzFlash) => setS({ buzzFlash })} label="Full-screen flash when a team buzzes" />
+            <Toggle on={st.bonusFlash} set={(bonusFlash) => setS({ bonusFlash })} label="“BONUS → next team” pass animation" />
+            <Toggle on={st.fireworks} set={(fireworks) => setS({ fireworks })} label="Fireworks & confetti for the champion" />
+            <Toggle on={st.fullNames} set={(fullNames) => setS({ fullNames })} label="School names (not just codes) on the score strip" />
           </div>
         </div>
       </section>
@@ -170,6 +180,9 @@ export function Setup({ comp, updateComp, flash }: Props) {
             update={(fn) => setRound(r.id, fn)}
             moveBy={(d) => updateComp((c) => ({ ...c, rounds: move(c.rounds, i, d) }))}
             remove={() => confirm(`Delete "${r.title}" and its ${r.questions.length} questions?`) && updateComp((c) => ({ ...c, rounds: c.rounds.filter((x) => x.id !== r.id) }))}
+            banks={banks}
+            updateBanks={updateBanks}
+            teamCount={comp.teams.length}
             flash={flash}
           />
         ))}
@@ -194,7 +207,10 @@ export function Setup({ comp, updateComp, flash }: Props) {
       {/* ── backup ── */}
       <section className="h-card">
         <h3>Backup</h3>
-        <p className="h-muted">Everything is saved in this browser automatically. Export a backup file before the event, and to move the competition to another laptop.</p>
+        <p className="h-muted">
+          Everything is saved in this browser automatically. Export a backup file before the event, and to move the competition to another laptop. Question banks have their own export on the
+          Question bank tab.
+        </p>
         <div className="h-row wrap">
           <button className="h-btn sm" onClick={() => downloadJson(`${slug(comp.title) || 'showdown'}-backup.json`, comp)}>
             <Download size={14} /> Export backup
@@ -208,8 +224,8 @@ export function Setup({ comp, updateComp, flash }: Props) {
           <button
             className="h-btn ghost sm warn"
             onClick={() =>
-              confirm('Start a blank competition? Your current setup will be replaced.') &&
-              updateComp(() => ({ title: 'My Quiz Competition', subtitle: '', organizer: '', sponsors: '', theme: 'royal', teams: [newTeam(0), newTeam(1), newTeam(2)], rounds: [] }))
+              confirm('Start a blank competition? Your current setup will be replaced (question banks are kept).') &&
+              updateComp((c) => ({ title: 'My Quiz Competition', subtitle: '', organizer: '', sponsors: '', theme: 'royal', teams: [newTeam(0), newTeam(1), newTeam(2)], rounds: [], settings: { ...DEFAULT_SETTINGS, ...c.settings } }))
             }
           >
             Start blank
@@ -231,6 +247,16 @@ export function Setup({ comp, updateComp, flash }: Props) {
   );
 }
 
+function Toggle({ on, set, label, disabled }: { on: boolean; set: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <label className={`s-toggle${disabled ? ' off' : ''}`}>
+      <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => set(e.target.checked)} />
+      <i aria-hidden />
+      <span>{label}</span>
+    </label>
+  );
+}
+
 // ── one round ────────────────────────────────────────────────────────────────
 function RoundEditor({
   round: r,
@@ -240,6 +266,9 @@ function RoundEditor({
   update,
   moveBy,
   remove,
+  banks,
+  updateBanks,
+  teamCount,
   flash,
 }: {
   round: Round;
@@ -249,30 +278,26 @@ function RoundEditor({
   update: (fn: (r: Round) => Round) => void;
   moveBy: (d: number) => void;
   remove: () => void;
+  banks: Bank[];
+  updateBanks: UpdateBanks;
+  teamCount: number;
   flash: (m: string) => void;
 }) {
-  const [importing, setImporting] = useState(false);
-  const [paste, setPaste] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
-  const setQ = (id: string, patch: Partial<Question>) => update((x) => ({ ...x, questions: x.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)) }));
-  const num = (v: string) => Math.max(0, Number(v) || 0);
+  const [dialog, setDialog] = useState<'add' | 'save' | null>(null);
   const isMcq = r.type === 'mcq';
-
-  const doImport = (text: string) => {
-    const res = parseQuestionImport(text);
-    const qs = res.rounds?.flatMap((x) => x.questions) ?? [];
-    if (!qs.length) return flash(res.error ?? 'No questions found in that text.');
-    update((x) => ({ ...x, questions: [...x.questions, ...qs.map((q) => ({ ...q, id: uid() }))] }));
-    flash(`Imported ${qs.length} question${qs.length === 1 ? '' : 's'}`);
-    setPaste('');
-    setImporting(false);
-  };
+  const bonusable = r.type === 'buzzer' || (r.type === 'theory' && r.theoryMode === 'directed');
+  const maxPasses = Math.max(1, teamCount - 1);
 
   return (
     <div className={`s-round${open ? ' open' : ''}`}>
       <div className="s-round-head" onClick={toggle}>
         <span className="h-num">{index + 1}</span>
         <b className="h-grow">{r.title}</b>
+        {bonusable && r.bonusOn && (
+          <span className="h-chip" title="Wrong answers pass to the next team as a bonus">
+            <Gift size={11} /> bonus
+          </span>
+        )}
         <span className="h-chip dim">{ROUND_LABEL[r.type]}</span>
         <span className="h-muted">{r.questions.length} questions</span>
         <div className="h-row nogap" onClick={(e) => e.stopPropagation()}>
@@ -319,119 +344,108 @@ function RoundEditor({
               </label>
             )}
             {r.type === 'theory' && (
-              <>
-                <label>
-                  Mode
-                  <select className="h-input" value={r.theoryMode} onChange={(e) => update((x) => ({ ...x, theoryMode: e.target.value as Round['theoryMode'] }))}>
-                    <option value="directed">Directed + bonus</option>
-                    <option value="all">All teams answer</option>
-                  </select>
-                </label>
-                {r.theoryMode === 'directed' && (
-                  <label>
+              <label>
+                Mode
+                <select className="h-input" value={r.theoryMode} onChange={(e) => update((x) => ({ ...x, theoryMode: e.target.value as Round['theoryMode'] }))}>
+                  <option value="directed">One team per question</option>
+                  <option value="all">All teams answer</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          {bonusable && (
+            <div className={`s-bonus${r.bonusOn ? ' on' : ''}`}>
+              <Toggle
+                on={r.bonusOn}
+                set={(bonusOn) => update((x) => ({ ...x, bonusOn }))}
+                label={r.type === 'buzzer' ? 'Bonus pass-over — a wrong answer goes to the next team as a bonus (instead of re-opening the buzzers)' : 'Bonus pass-over — a wrong answer is passed to the next team as a bonus'}
+              />
+              {r.bonusOn && (
+                <div className="h-row wrap">
+                  <label className="s-mini">
                     Bonus marks
-                    <input className="h-input" type="number" value={r.bonus} onChange={(e) => update((x) => ({ ...x, bonus: num(e.target.value) }))} />
+                    <input className="h-input num" type="number" value={r.bonus} onChange={(e) => update((x) => ({ ...x, bonus: num(e.target.value) }))} />
                   </label>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="s-qs">
-            {r.questions.map((q, qi) => (
-              <div key={q.id} className="s-q">
-                <span className="h-num">{qi + 1}</span>
-                <div className="h-grow h-stack">
-                  <textarea className="h-input" rows={2} value={q.text} placeholder="Question text" onChange={(e) => setQ(q.id, { text: e.target.value })} />
-                  {(isMcq || q.options) && (
-                    <div className="s-opts">
-                      {CHOICES.map((c) => (
-                        <label key={c} className={isMcq && q.answer === c ? 'right' : ''}>
-                          <b
-                            onClick={() => isMcq && setQ(q.id, { answer: c })}
-                            title={isMcq ? 'Mark as correct' : undefined}
-                          >
-                            {c}
-                          </b>
-                          <input className="h-input" value={q.options?.[c] ?? ''} onChange={(e) => setQ(q.id, { options: { ...q.options, [c]: e.target.value } })} />
-                        </label>
+                  <label className="s-mini">
+                    Bonus time (s)
+                    <input className="h-input num" type="number" value={r.bonusTime} title="0 = no clock" onChange={(e) => update((x) => ({ ...x, bonusTime: num(e.target.value) }))} />
+                  </label>
+                  <label className="s-mini">
+                    Pass to
+                    <select className="h-input" value={Math.min(r.bonusPasses, maxPasses)} onChange={(e) => update((x) => ({ ...x, bonusPasses: Number(e.target.value) }))}>
+                      {Array.from({ length: maxPasses }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          {n === 1 ? 'the next team only' : n === maxPasses ? `every other team (${n})` : `up to ${n} teams`}
+                        </option>
                       ))}
-                    </div>
-                  )}
-                  <div className="h-row wrap">
-                    {isMcq ? (
-                      <span className="h-muted">Correct option: click its letter (now {q.answer || '—'})</span>
-                    ) : (
-                      <input className="h-input h-grow" value={q.answer} placeholder="Model answer (shown on reveal)" onChange={(e) => setQ(q.id, { answer: e.target.value })} />
-                    )}
-                    <label className="s-mini">
-                      pts
-                      <input className="h-input num" type="number" value={q.points ?? ''} placeholder={String(r.points)} onChange={(e) => setQ(q.id, { points: e.target.value === '' ? undefined : num(e.target.value) })} />
-                    </label>
-                    {r.type !== 'rapid' && (
-                      <label className="s-mini">
-                        sec
-                        <input className="h-input num" type="number" value={q.time ?? ''} placeholder={String(r.time)} onChange={(e) => setQ(q.id, { time: e.target.value === '' ? undefined : num(e.target.value) })} />
-                      </label>
-                    )}
-                    <ImagePick value={q.image} onChange={(image) => setQ(q.id, { image })} size={640} label="Add a picture" />
-                  </div>
+                    </select>
+                  </label>
+                  <span className="h-muted">No penalty on a bonus attempt. Bonus goes round in team order.</span>
                 </div>
-                <div className="h-stack nogap">
-                  <button className="h-icon" onClick={() => update((x) => ({ ...x, questions: move(x.questions, qi, -1) }))} title="Move up">
-                    <ArrowUp size={13} />
-                  </button>
-                  <button className="h-icon" onClick={() => update((x) => ({ ...x, questions: move(x.questions, qi, 1) }))} title="Move down">
-                    <ArrowDown size={13} />
-                  </button>
-                  <button className="h-icon" onClick={() => update((x) => ({ ...x, questions: x.questions.filter((y) => y.id !== q.id) }))} title="Delete question">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              )}
+            </div>
+          )}
+
+          <div className="h-row wrap s-bankbar">
+            <Library size={15} />
+            <span className="h-muted h-grow">Question bank</span>
+            <button className="h-btn ghost sm" onClick={() => setDialog('add')}>
+              <Plus size={14} /> Add from bank…
+            </button>
+            <button className="h-btn ghost sm" disabled={!r.questions.length} onClick={() => setDialog('save')}>
+              <BookMarked size={14} /> Save to bank…
+            </button>
           </div>
 
-          <div className="h-row wrap">
-            <button className="h-btn sm" onClick={() => update((x) => ({ ...x, questions: [...x.questions, { id: uid(), text: '', answer: isMcq ? 'A' : '', options: isMcq ? { A: '', B: '', C: '', D: '' } : undefined }] }))}>
-              <Plus size={14} /> Add question
-            </button>
-            <button className="h-btn ghost sm" onClick={() => setImporting(!importing)}>
-              <FileUp size={14} /> Bulk import
-            </button>
-            {r.questions.length > 0 && (
-              <button className="h-btn ghost sm warn" onClick={() => confirm('Delete every question in this round?') && update((x) => ({ ...x, questions: [] }))}>
-                Clear all
-              </button>
-            )}
-          </div>
-          {importing && (
-            <div className="s-import">
-              <p className="h-muted">
-                Paste CSV rows — <code>question, answer, A, B, C, D</code> (options only for multiple choice) — or a JSON list of questions. You can also load a JSON file
-                from the old IJA quiz.
-              </p>
-              <textarea className="h-input" rows={6} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'What is 2+2?, B, 3, 4, 5, 6\nCapital of Nigeria?, Abuja'} />
-              <div className="h-row">
-                <button className="h-btn sm" disabled={!paste.trim()} onClick={() => doImport(paste)}>
-                  Import pasted text
-                </button>
-                <button className="h-btn ghost sm" onClick={() => fileRef.current?.click()}>
-                  <Upload size={14} /> Choose file (.csv / .json)
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".csv,.json,.txt,text/csv,application/json"
-                  hidden
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) doImport(await f.text());
-                  }}
-                />
-              </div>
-            </div>
+          <QuestionList questions={r.questions} onChange={(fn) => update((x) => ({ ...x, questions: fn(x.questions) }))} mcq={isMcq} pointsPh={r.points} timePh={r.time} showTime={r.type !== 'rapid'} flash={flash} />
+
+          {dialog === 'add' && (
+            <AddFromBank
+              banks={banks}
+              mcq={isMcq}
+              roundTitle={r.title}
+              close={() => setDialog(null)}
+              onAdd={(bankId, picked) => {
+                const ids = new Set(picked.map((q) => q.id));
+                const now = Date.now();
+                update((x) => ({
+                  ...x,
+                  questions: [
+                    ...x.questions,
+                    ...picked.map((q) => {
+                      const c = bankToRoundQuestion(q);
+                      return isMcq && !c.options ? { ...c, options: { A: '', B: '', C: '', D: '' }, answer: 'A' } : c;
+                    }),
+                  ],
+                }));
+                updateBanks((all) => all.map((b) => (b.id === bankId ? { ...b, questions: b.questions.map((q) => (ids.has(q.id) ? { ...q, usedAt: now } : q)) } : b)));
+                flash(`Added ${picked.length} question${picked.length === 1 ? '' : 's'} from the bank`);
+              }}
+            />
+          )}
+          {dialog === 'save' && (
+            <SaveToBank
+              banks={banks}
+              count={r.questions.length}
+              defaultName={r.title.replace(/^Round \d+\s*[—-]\s*/, '') || r.title}
+              close={() => setDialog(null)}
+              onSave={(target) => {
+                const qs = r.questions.map((q) => ({ ...q, id: uid() }));
+                if ('name' in target) {
+                  const b = newBank(target.name, qs);
+                  updateBanks((all) => [...all, b]);
+                  flash(`Saved ${qs.length} questions to new bank “${b.name}”`);
+                } else {
+                  const b = banks.find((x) => x.id === target.bankId);
+                  if (!b) return;
+                  const res = addToBank(b, qs);
+                  updateBanks((all) => all.map((x) => (x.id === b.id ? res.bank : x)));
+                  const skipped = qs.length - res.added;
+                  flash(`Saved ${res.added} to “${b.name}”${skipped ? ` — ${skipped} already there` : ''}`);
+                }
+              }}
+            />
           )}
         </div>
       )}

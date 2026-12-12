@@ -41,6 +41,12 @@ export default function BuzzApp() {
     return () => l.close();
   }, [room]);
 
+  // Buzz the phone when a bonus is passed to this team.
+  const bonusHolder = pad?.isBonus ? (pad.roundType === 'buzzer' ? pad.buzzedTeam : pad.directedTo) : null;
+  useEffect(() => {
+    if (bonusHolder && bonusHolder === teamId) navigator.vibrate?.([90, 60, 90, 60, 220]);
+  }, [bonusHolder, teamId]);
+
   const pick = (id: string | null) => {
     setTeamId(id);
     try {
@@ -130,14 +136,18 @@ export default function BuzzApp() {
     const mine = pad.buzzedTeam === team.id;
     body = (
       <div className="b-center grow">
-        <motion.button className={`b-buzz${canBuzz ? ' live' : ''}${mine ? ' mine' : ''}`} whileTap={canBuzz ? { scale: 0.92 } : undefined} onPointerDown={doBuzz} disabled={!canBuzz} style={{ ['--tc' as string]: team.color }}>
-          {mine ? "YOU'RE ON!" : 'BUZZ'}
+        <motion.button className={`b-buzz${canBuzz ? ' live' : ''}${mine ? ' mine' : ''}${mine && pad.isBonus ? ' bonus' : ''}`} whileTap={canBuzz ? { scale: 0.92 } : undefined} onPointerDown={doBuzz} disabled={!canBuzz} style={{ ['--tc' as string]: team.color }}>
+          {mine ? (pad.isBonus ? 'BONUS!' : "YOU'RE ON!") : 'BUZZ'}
         </motion.button>
         <p className="b-state">
           {mine
-            ? 'Answer now!'
+            ? pad.isBonus
+              ? 'Passed to you as a bonus — answer now!'
+              : 'Answer now!'
             : someoneBuzzed
-              ? `${someoneBuzzed.short} buzzed first`
+              ? pad.isBonus
+                ? `Bonus to ${someoneBuzzed.short}`
+                : `${someoneBuzzed.short} buzzed first`
               : lockedOut
                 ? 'Locked out for this question'
                 : pad.phase === 'open'
@@ -185,7 +195,7 @@ export default function BuzzApp() {
         <AnimatePresence mode="wait">
           <motion.div key={forMe ? 'me' : pad.scene} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="b-center">
             <div className="b-big" style={forMe ? { color: team.color } : undefined}>
-              {forMe ? (pad.roundType === 'rapid' ? "You're in the hot seat!" : 'This question is for you!') : pad.scene === 'question' ? 'Listen to the quizmaster' : pad.scene === 'champion' ? '🏆 Results are in!' : pad.scene === 'break' ? 'Short break' : 'Watch the big screen'}
+              {forMe ? (pad.roundType === 'rapid' ? "You're in the hot seat!" : pad.isBonus ? '🎁 Bonus — passed to you!' : 'This question is for you!') : pad.scene === 'question' ? 'Listen to the quizmaster' : pad.scene === 'champion' ? '🏆 Results are in!' : pad.scene === 'break' ? 'Short break' : 'Watch the big screen'}
             </div>
             <p className="b-state">{pad.roundType === 'buzzer' || pad.roundType === 'mcq' ? 'Your buttons appear here when it is time.' : 'Answer out loud for this round.'}</p>
           </motion.div>
