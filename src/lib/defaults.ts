@@ -1,4 +1,4 @@
-import type { Competition, Live, Question, Round, RoundType, ShowSettings, Team } from './types';
+import type { CamState, Competition, Live, Question, Round, RoundType, ShowSettings, Team } from './types';
 import { TEAM_COLORS } from './theme';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -40,6 +40,8 @@ export function newRound(type: RoundType, title?: string): Round {
     questions: [],
   };
 }
+
+export const DEFAULT_CAM: CamState = { layout: 'off', corner: 'br', size: 'm', caption: '' };
 
 export const DEFAULT_SETTINGS: ShowSettings = {
   answerSecs: 10,
@@ -162,5 +164,6 @@ export function freshLive(comp: Competition): Live {
     bonusSeq: 0,
     bonusFrom: null,
     passes: 0,
+    cam: { ...DEFAULT_CAM },
   };
 }

@@ -104,7 +104,7 @@ export default function HostApp() {
     if (!c || !cur) return;
     undoStack.current = [...undoStack.current.slice(-59), cur];
     setUndoCount(undoStack.current.length);
-    const fresh = { ...freshLive(c), rev: cur.rev + 1, muted: cur.muted };
+    const fresh = { ...freshLive(c), rev: cur.rev + 1, muted: cur.muted, cam: cur.cam };
     liveRef.current = fresh;
     setLive(fresh);
   }, []);
@@ -248,7 +248,9 @@ export default function HostApp() {
 
       {saveError && <div className="h-banner bad">{saveError}</div>}
 
-      {tab === 'live' && <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} />}
+      {tab === 'live' && (
+        <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} streamLink={online ? `${remoteDisplay}&overlay=1` : null} copy={copy} />
+      )}
       {tab === 'setup' && <Setup comp={comp} updateComp={updateComp} banks={banks} updateBanks={updateBanks} flash={flash} />}
       {tab === 'banks' && <BankManager banks={banks} updateBanks={updateBanks} flash={flash} />}
 

@@ -1,15 +1,77 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { MonitorPlay, Wifi } from 'lucide-react';
+import { Camera, MonitorPlay, Wifi } from 'lucide-react';
 import { currentRound, remainingMs } from '@/lib/engine';
 import { normalizeCompetition } from '@/lib/defaults';
 import { setVolume, sfx, unlockAudio } from '@/lib/sound';
 import { loadRoom } from '@/lib/storage';
 import { ViewerLink, type LinkStatus } from '@/lib/sync';
 import type { Competition, Live } from '@/lib/types';
+import type { CamSource } from './camera';
 import { DisplayView } from './DisplayView';
+
+const CAM_KEY = 'showdown.cam.v1';
+type CamPrefs = { deviceId: string; mirror: boolean };
+const loadCamPrefs = (): CamPrefs => {
+  try {
+    return { deviceId: '', mirror: false, ...JSON.parse(localStorage.getItem(CAM_KEY) || '{}') };
+  } catch {
+    return { deviceId: '', mirror: false };
+  }
+};
+
+/** Opens this computer's camera while `active`, and lists the cameras available. */
+function useCamera(active: boolean, deviceId: string) {
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const refreshDevices = useCallback(() => {
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((d) => setDevices(d.filter((x) => x.kind === 'videoinput')))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('This browser cannot use a camera here (the page must be on https or localhost).');
+      return;
+    }
+    let cancelled = false;
+    let st: MediaStream | null = null;
+    const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    navigator.mediaDevices
+      .getUserMedia({ audio: false, video: deviceId ? { ...size, deviceId: { exact: deviceId } } : size })
+      .then((s) => {
+        if (cancelled) return s.getTracks().forEach((t) => t.stop());
+        st = s;
+        setStream(s);
+        setError(null);
+        refreshDevices();
+      })
+      .catch((e: DOMException) => {
+        if (cancelled) return;
+        setError(
+          e.name === 'NotAllowedError'
+            ? 'Camera permission is blocked — allow the camera for this site in the address bar, then reload.'
+            : e.name === 'NotFoundError' || e.name === 'OverconstrainedError'
+              ? 'No camera found. Plug one in (USB webcam, capture card or a phone-as-webcam app) and pick it bottom-left.'
+              : e.name === 'NotReadableError'
+                ? 'The camera is busy in another app (Zoom, OBS…). Close it there, then pick it again.'
+                : e.message,
+        );
+        refreshDevices();
+      });
+    return () => {
+      cancelled = true;
+      st?.getTracks().forEach((t) => t.stop());
+      setStream(null);
+    };
+  }, [active, deviceId, refreshDevices]);
+  return { stream, error, devices };
+}
 
 /** Plays the show's sound effects by diffing consecutive Live states. */
 function useShowSounds(comp: Competition | null, live: Live | null, enabled: boolean, skew: number) {
@@ -82,12 +144,16 @@ function useShowSounds(comp: Competition | null, live: Live | null, enabled: boo
 export default function DisplayApp() {
   const params = useSearchParams();
   const preview = params.get('preview') === '1';
+  // Streaming overlay (OBS browser source): transparent where the camera goes, no click-to-start.
+  const overlayMode = params.get('overlay') === '1';
   const [room, setRoom] = useState<string>('');
   const [comp, setComp] = useState<Competition | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [skew, setSkew] = useState(0);
   const [status, setStatus] = useState<LinkStatus>('connecting');
-  const [started, setStarted] = useState(preview);
+  const [started, setStarted] = useState(preview || overlayMode);
+  const [camPrefs, setCamPrefs] = useState<CamPrefs>({ deviceId: '', mirror: false });
+  const [mouseAt, setMouseAt] = useState(0);
   const linkRef = useRef<ViewerLink | null>(null);
   const revRef = useRef(0);
   const skewRef = useRef<number | null>(null);
@@ -125,6 +191,41 @@ export default function DisplayApp() {
 
   useShowSounds(comp, live, started && !preview, skew);
 
+  // ── camera ──
+  useEffect(() => setCamPrefs(loadCamPrefs()), []);
+  const saveCamPrefs = (p: CamPrefs) => {
+    setCamPrefs(p);
+    try {
+      localStorage.setItem(CAM_KEY, JSON.stringify(p));
+    } catch {}
+  };
+  const camWanted = !!live && (live.scene === 'camera' || (!!live.cam && live.cam.layout !== 'off'));
+  const camera = useCamera(camWanted && !preview && !overlayMode && started, camPrefs.deviceId);
+  const camSource: CamSource = overlayMode ? { kind: 'overlay' } : preview ? { kind: 'placeholder' } : { kind: 'stream', stream: camera.stream, mirror: camPrefs.mirror, error: camera.error };
+  useEffect(() => {
+    let last = 0;
+    const onMove = () => {
+      const n = Date.now();
+      if (n - last > 1000) (last = n), setMouseAt(n);
+    };
+    window.addEventListener('mousemove', onMove);
+    return () => window.removeEventListener('mousemove', onMove);
+  }, []);
+  const [, force] = useState(0);
+  useEffect(() => {
+    if (!mouseAt) return;
+    const t = setTimeout(() => force((n) => n + 1), 3200);
+    return () => clearTimeout(t);
+  }, [mouseAt]);
+  const showCamCtl = camWanted && !preview && !overlayMode && started && (Date.now() - mouseAt < 3000 || !!camera.error);
+
+  useEffect(() => {
+    if (!overlayMode) return;
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    unlockAudio(); // OBS allows audio without a click; browsers simply ignore this.
+  }, [overlayMode]);
+
   const start = () => {
     unlockAudio();
     document.documentElement.requestFullscreen?.().catch(() => {});
@@ -154,6 +255,7 @@ export default function DisplayApp() {
         live={live}
         skew={skew}
         preview={preview}
+        cam={camSource}
         overlay={
           status === 'error' ? (
             <div className="sd-wait">
@@ -162,6 +264,22 @@ export default function DisplayApp() {
           ) : null
         }
       />
+      {showCamCtl && (
+        <div className="sd-camctl" onMouseMove={(e) => e.stopPropagation()}>
+          <Camera size={16} />
+          <select value={camPrefs.deviceId} onChange={(e) => saveCamPrefs({ ...camPrefs, deviceId: e.target.value })}>
+            <option value="">Default camera</option>
+            {camera.devices.map((d, i) => (
+              <option key={d.deviceId || i} value={d.deviceId}>
+                {d.label || `Camera ${i + 1}`}
+              </option>
+            ))}
+          </select>
+          <label>
+            <input type="checkbox" checked={camPrefs.mirror} onChange={(e) => saveCamPrefs({ ...camPrefs, mirror: e.target.checked })} /> Mirror
+          </label>
+        </div>
+      )}
       {!started && (
         <div className="sd-start" onClick={start}>
           <div>

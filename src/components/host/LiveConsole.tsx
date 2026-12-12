@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Coffee, Crown, Eye, EyeOff, Flame, Hand, Home, Lock, Pause, Play, Plus, Trophy, Users, X, Zap } from 'lucide-react';
+import { Check, ChevronLeft, Coffee, Copy, Crown, Eye, EyeOff, Flame, Hand, Home, Lock, Pause, Play, Plus, Trophy, Users, Video, X, Zap } from 'lucide-react';
 import {
   addTime,
   adjustScore,
@@ -30,6 +30,7 @@ import {
   setAnswer,
   setDirected,
   setMarks,
+  setCam,
   setScene,
   setScore,
   setTicker,
@@ -44,7 +45,17 @@ import { CHOICES, type Competition, type Live, type Round, type Scene } from '@/
 import { DisplayView } from '../display/DisplayView';
 import type { Apply } from './HostApp';
 
-type Props = { comp: Competition; live: Live; apply: Apply; undo: () => void; resetShow: () => void; onTeamKey: (k: string) => boolean };
+type Props = {
+  comp: Competition;
+  live: Live;
+  apply: Apply;
+  undo: () => void;
+  resetShow: () => void;
+  onTeamKey: (k: string) => boolean;
+  /** Display link for OBS / streaming software (null when online links are not configured). */
+  streamLink: string | null;
+  copy: (text: string, what: string) => void;
+};
 type Action = { label: string; run: (l: Live, now: number) => Live };
 
 const SCENE_BTNS: { scene: Scene; label: string; icon: typeof Home }[] = [
@@ -55,6 +66,7 @@ const SCENE_BTNS: { scene: Scene; label: string; icon: typeof Home }[] = [
   { scene: 'scores', label: 'Leaderboard', icon: Trophy },
   { scene: 'champion', label: 'Champion', icon: Crown },
   { scene: 'hold', label: 'Hold', icon: Pause },
+  { scene: 'camera', label: 'Camera', icon: Video },
 ];
 
 const PHASE_LABEL: Record<Live['phase'], string> = {
@@ -114,7 +126,7 @@ function judge(comp: Competition, live: Live, correct: boolean): Action | null {
   return null;
 }
 
-export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey }: Props) {
+export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, streamLink, copy }: Props) {
   const round = currentRound(comp, live);
   const q = currentQuestion(comp, live);
   const primary = primaryAction(comp, live);
@@ -309,6 +321,13 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey }: P
         </section>
 
         <Scoreboard comp={comp} live={live} apply={apply} />
+
+        <section className="h-card">
+          <h3>
+            <Video size={14} /> Live camera & streaming
+          </h3>
+          <CameraControls live={live} apply={apply} streamLink={streamLink} copy={copy} />
+        </section>
 
         <section className="h-card">
           <h3>Ticker & break</h3>
@@ -613,6 +632,70 @@ function Scoreboard({ comp, live, apply }: { comp: Competition; live: Live; appl
         ))}
       </div>
     </section>
+  );
+}
+
+const CORNERS: { id: Live['cam']['corner']; label: string }[] = [
+  { id: 'tl', label: '↖' },
+  { id: 'tr', label: '↗' },
+  { id: 'bl', label: '↙' },
+  { id: 'br', label: '↘' },
+];
+
+function CameraControls({ live, apply, streamLink, copy }: { live: Live; apply: Apply; streamLink: string | null; copy: (t: string, w: string) => void }) {
+  const cam = live.cam;
+  const [caption, setCaption] = useState(cam.caption);
+  const set = (patch: Partial<Live['cam']>) => apply((l) => setCam(l, patch), { undoable: false });
+  const layouts: { id: Live['cam']['layout']; label: string; title: string }[] = [
+    { id: 'off', label: 'Off', title: 'No camera on the display' },
+    { id: 'corner', label: 'Corner', title: 'Camera in a corner over the normal graphics' },
+    { id: 'full', label: 'Full + question', title: 'Camera fills the screen; the question shows as a panel at the bottom' },
+  ];
+  return (
+    <div className="h-stack">
+      <div className="s-seg" role="group" aria-label="Camera layout">
+        {layouts.map((x) => (
+          <button key={x.id} className={cam.layout === x.id ? 'on' : ''} title={x.title} onClick={() => set({ layout: x.id })}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      {cam.layout === 'corner' && (
+        <div className="h-row wrap">
+          <span className="h-muted">Corner</span>
+          {CORNERS.map((c) => (
+            <button key={c.id} className={`h-btn sm${cam.corner === c.id ? '' : ' ghost'}`} onClick={() => set({ corner: c.id })} title="Camera position">
+              {c.label}
+            </button>
+          ))}
+          <span className="h-muted">Size</span>
+          {(['s', 'm', 'l'] as const).map((z) => (
+            <button key={z} className={`h-btn sm${cam.size === z ? '' : ' ghost'}`} onClick={() => set({ size: z })}>
+              {z.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="h-row">
+        <input
+          className="h-input"
+          placeholder="Caption, e.g. Live from the main hall"
+          value={caption}
+          onChange={(e) => setCaption(e.target.value)}
+          onBlur={() => caption.trim() !== cam.caption && set({ caption: caption.trim() })}
+          onKeyDown={(e) => e.key === 'Enter' && set({ caption: caption.trim() })}
+        />
+        <button className={`h-btn sm${live.scene === 'camera' ? '' : ' ghost'}`} onClick={() => apply((l) => setScene(l, live.scene === 'camera' ? 'question' : 'camera'))} title="Show only the camera (e.g. between rounds)">
+          <Video size={14} /> {live.scene === 'camera' ? 'Back' : 'Camera only'}
+        </button>
+      </div>
+      <p className="h-muted">
+        The camera plugs into the computer running the display. Move the mouse on the display to choose the camera. To live-stream, add the overlay link as a Browser source in OBS (1920×1080) on top of your camera.
+      </p>
+      <button className="h-btn ghost sm" disabled={!streamLink} onClick={() => streamLink && copy(streamLink, 'Streaming overlay link')} title={streamLink ? 'Transparent graphics for OBS — keep it private' : 'Needs the online link (Supabase keys) configured'}>
+        <Copy size={14} /> Copy streaming overlay link (OBS)
+      </button>
+    </div>
   );
 }
 
