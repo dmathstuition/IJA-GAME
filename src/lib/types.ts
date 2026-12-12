@@ -37,10 +37,20 @@ export interface Round {
   penalty: number;
   /** Seconds: buzz/answer window (buzzer), answer time (mcq), turn length (rapid), thinking time (theory). */
   time: number;
-  /** Theory: marks for a bonus (passed-over) answer. */
+  /** Marks for a bonus (passed-over) answer. */
   bonus: number;
-  /** Theory: 'directed' = one team per question with pass-over bonus; 'all' = every team is marked. */
+  /** Theory: 'directed' = one team per question (optional pass-over bonus); 'all' = every team is marked. */
   theoryMode: 'directed' | 'all';
+  /**
+   * Bonus pass-over. Buzzer: a wrong answer goes straight to the next team as a
+   * bonus instead of re-opening the buzzers. Directed theory: a wrong answer is
+   * passed on to the next team. Off = no bonus.
+   */
+  bonusOn: boolean;
+  /** Seconds the bonus team gets (0 = no clock). */
+  bonusTime: number;
+  /** How many teams a question may be passed to (1 = next team only). */
+  bonusPasses: number;
   questions: Question[];
 }
 
@@ -56,6 +66,41 @@ export interface Team {
   key: string;
 }
 
+/** Show-wide presentation & rules options. */
+export interface ShowSettings {
+  /** Seconds a team gets to answer after winning the buzz. */
+  answerSecs: number;
+  /** Let wrong-buzz penalties take a score below zero. */
+  allowNegative: boolean;
+  sound: boolean;
+  /** 0–1 master volume. */
+  volume: number;
+  /** Countdown ticks in the last five seconds. */
+  ticks: boolean;
+  /** 'full' = every effect; 'lite' = calmer backdrop and faster transitions for slow laptops. */
+  motion: 'full' | 'lite';
+  /** Full-screen team-colour takeover when a team buzzes. */
+  buzzFlash: boolean;
+  /** Animated "BONUS → next team" pass graphic. */
+  bonusFlash: boolean;
+  /** Fireworks & confetti on the champion screen. */
+  fireworks: boolean;
+  /** Show school names (not just codes) on the scoreboard strip. */
+  fullNames: boolean;
+}
+
+/** A saved set of questions (a subject / section) kept across competitions. */
+export interface Bank {
+  id: string;
+  name: string;
+  questions: BankQuestion[];
+  updatedAt: number;
+}
+export interface BankQuestion extends Question {
+  /** When it was last pulled into a competition. */
+  usedAt?: number;
+}
+
 export interface Competition {
   title: string;
   subtitle: string;
@@ -66,6 +111,7 @@ export interface Competition {
   theme: ThemeId;
   teams: Team[];
   rounds: Round[];
+  settings: ShowSettings;
 }
 
 export type Scene = 'welcome' | 'teams' | 'round' | 'question' | 'scores' | 'champion' | 'break' | 'hold';
@@ -130,6 +176,12 @@ export interface Live {
   awards: Award[]; // recent score changes (for +points animations)
   /** Increments on each buzz so displays can replay the buzz flash. */
   buzzSeq: number;
+  /** Increments each time a question is passed on as a bonus. */
+  bonusSeq: number;
+  /** Team the bonus was passed from (for the pass animation). */
+  bonusFrom: string | null;
+  /** Bonus passes used on the current question. */
+  passes: number;
 }
 
 /** What phones receive — never contains answers. */
@@ -146,5 +198,6 @@ export interface PadState {
   lockedOut: string[];
   answered: string[];
   directedTo: string | null;
+  isBonus: boolean;
   scores: Record<string, number>;
 }

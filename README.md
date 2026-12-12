@@ -24,10 +24,31 @@ Free, broadcast-style quiz competitions for schools: buzzer, multiple-choice, ra
 
 ### Round types
 
-- **Buzzer**: the first school to buzz answers within 10 seconds. A wrong answer costs the penalty, locks that school out and re-opens the buzzers for everyone else.
+- **Buzzer**: the first school to buzz answers within the answer time (10 seconds by default). A wrong answer costs the penalty and locks that school out. Then either the buzzers re-open for everyone else, or, with **bonus pass-over** on, the question goes straight to the next school as a bonus.
 - **Multiple choice**: every school locks in A–D, from a phone or by the host tapping for them. On reveal, the correct option lights up, shows who picked what, and scores automatically.
 - **Rapid fire**: one school sits in the hot seat against the clock. Questions come from a shared pool, and each turn continues where the last one stopped.
-- **Theory / on-stage**: either *directed* (one school per question; a wrong answer passes over as a bonus) or *all schools* (each school is marked out of the maximum).
+- **Theory / on-stage**: either *one school per question* (with optional bonus pass-over) or *all schools* (each school is marked out of the maximum).
+
+### Bonus pass-over (optional, per round)
+
+Turn it on for a buzzer round or a one-school-per-question theory round. Set the bonus marks, the bonus clock (0 means no clock) and how far a question may travel: the next school only, up to N schools, or every other school. Passes go round in team order and skip schools already out. Bonus attempts are never penalised. When a question is passed, the display plays a full-screen **BONUS!** animation (missed school ✕ → arrows → next school), the next school's phone shows a gold **BONUS!** and vibrates, and the console shows how many passes are left.
+
+### Question banks
+
+The **Question bank** tab keeps question sets per subject or section (Mathematics, Current Affairs, Junior Science…). They are saved in the browser and shared by every competition, so starting a new competition does not lose them.
+
+- In any round, use **Save to bank…** to keep its questions. Duplicates (same text) are skipped.
+- Use **Add from bank…** to pull questions in: tick them, select all, or pick N at random. Questions you add are marked *used*, and you can hide used ones so the next event gets fresh questions. **Reset “used”** clears the marks.
+- Import a CSV/JSON file or an old competition backup straight into new banks. **Export all** saves every bank to one file.
+
+### Show settings
+
+Under **Setup → Show settings** you can change:
+
+- The answer time after a buzz, and whether penalties can take a score below zero.
+- Sound on or off, the volume, and the countdown ticks.
+- **Full** or **Lite** motion. Lite gives a calmer background, no particles and quicker transitions, for older laptops and projectors.
+- Each big effect on or off: the buzz flash, the bonus animation, champion fireworks, and full school names on the score strip.
 
 ## Offline and online
 
@@ -60,6 +81,6 @@ src/lib/sync.ts          BroadcastChannel + Supabase Realtime transport
 src/lib/storage.ts       localStorage, backup, CSV/JSON question import, image compression
 src/lib/sound.ts         synthesised SFX
 src/components/display/  the broadcast graphics (scenes, lower third, effects)
-src/components/host/     host console (live control + setup)
+src/components/host/     host console (live control, setup, question banks)
 src/components/buzz/     phone buzzer
 ```

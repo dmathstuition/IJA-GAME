@@ -206,10 +206,24 @@
   animation: b-glow 1.1s ease-in-out infinite;
 }
 .b-buzz.mine {
+  opacity: 1;
+  cursor: default;
   color: #fff;
   font-size: clamp(40px, 12vw, 64px);
   background: radial-gradient(circle at 50% 30%, #7dffbf, #12c97a 55%, #06703f);
   box-shadow: 0 0 90px #22e08a;
+}
+.b-buzz.mine.bonus {
+  color: #4a1a00;
+  background: radial-gradient(circle at 50% 30%, #fff6c4, #ffd84a 50%, #ff9a1a);
+  box-shadow: 0 0 90px #ffb21a;
+  animation: b-bonus 0.9s ease-in-out infinite;
+}
+@keyframes b-bonus {
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 140px #ffb21a;
+  }
 }
 @keyframes b-glow {
   50% {

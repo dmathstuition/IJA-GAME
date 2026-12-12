@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BookOpen, Check, Crown, Flame, ListChecks, Lock, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Crown, Flame, Gift, ListChecks, Lock, Sparkles, Star, Trophy, X, Zap } from 'lucide-react';
 import { currentQuestion, currentRound, pointsFor, timeFor } from '@/lib/engine';
 import { ROUND_LABEL } from '@/lib/defaults';
 import { fmtClock } from '@/lib/hooks';
@@ -324,14 +324,19 @@ export function QuestionScene({ comp, live }: P) {
   if (round.type === 'buzzer') {
     if (live.phase === 'reading') status = live.lockedOut.length && live.lockedOut.length >= comp.teams.length ? 'No one got it' : 'Listen carefully…';
     if (live.phase === 'open') (status = 'Buzzers open!'), (statusColor = '#22e08a'), (pulse = true);
-    if (live.phase === 'buzzed' && buzzed) (status = `${buzzed.short} to answer`), (statusColor = buzzed.color);
+    if (live.phase === 'buzzed' && buzzed) (status = live.isBonus ? `Bonus: ${buzzed.short} to answer` : `${buzzed.short} to answer`), (statusColor = buzzed.color);
+    if (live.phase === 'reading' && live.isBonus && live.lockedOut.length) (status = 'No bonus taken'), (statusColor = 'var(--accent)');
   } else if (round.type === 'mcq') {
     if (live.phase === 'reading') status = 'Get ready…';
     if (live.phase === 'open') (status = `Lock in! ${answered}/${comp.teams.length}`), (pulse = true);
     if (live.phase === 'locked') (status = 'Answers locked'), (statusColor = 'var(--accent)');
   } else if (round.type === 'theory') {
-    if (live.phase === 'reading') status = directed && round.theoryMode === 'directed' ? `Over to ${directed.short}` : 'Listen carefully…';
-    if (live.phase === 'open') (status = 'Thinking time'), (pulse = true);
+    if (live.phase === 'reading') status = directed && round.theoryMode === 'directed' ? (live.isBonus ? `Bonus to ${directed.short}` : `Over to ${directed.short}`) : 'Listen carefully…';
+    if (live.phase === 'open') {
+      pulse = true;
+      status = live.isBonus && directed ? `Bonus: ${directed.short} thinking` : 'Thinking time';
+      if (live.isBonus && directed) statusColor = directed.color;
+    }
   }
   if (revealed) (status = correct.length ? (correct.length === 1 ? `${correct[0].short} scores!` : `${correct.length} teams score!`) : 'The answer is…'), (statusColor = correct.length ? '#22e08a' : 'var(--accent)');
 
@@ -348,7 +353,7 @@ export function QuestionScene({ comp, live }: P) {
               <span />
             </div>
           )}
-          <TimerRing timer={live.timer} size={300} label={live.phase === 'buzzed' ? 'TO ANSWER' : undefined} idle={revealed ? 'done' : live.isBonus ? Math.min(30, timeFor(round, q)) : timeFor(round, q)} />
+          <TimerRing timer={live.timer} size={300} label={live.phase === 'buzzed' ? 'TO ANSWER' : undefined} idle={revealed ? 'done' : live.isBonus && round.bonusTime > 0 ? round.bonusTime : timeFor(round, q)} />
         </div>
         {status && <StatusLine text={status} color={statusColor} pulse={pulse} />}
         <AnimatePresence>
@@ -384,8 +389,9 @@ export function QuestionScene({ comp, live }: P) {
         )}
       </AnimatePresence>
 
-      <BuzzFlash comp={comp} live={live} />
+      {comp.settings.buzzFlash && <BuzzFlash comp={comp} live={live} />}
       <WrongFlash comp={comp} live={live} />
+      {comp.settings.bonusFlash && <BonusFlash comp={comp} live={live} />}
     </div>
   );
 }
@@ -418,8 +424,11 @@ function QuestionTeaser({ comp, live, round }: P & { round: Round }) {
 // ── buzz takeover: full-screen team-colour burst on every new buzz ─────────
 function BuzzFlash({ comp, live }: P) {
   const [shown, setShown] = useState<number | null>(null);
+  const seen = useRef(live.buzzSeq);
   useEffect(() => {
-    if (!live.buzzSeq || !live.buzzedTeam) return;
+    if (live.buzzSeq <= seen.current) return;
+    seen.current = live.buzzSeq;
+    if (!live.buzzedTeam) return;
     setShown(live.buzzSeq);
     const t = setTimeout(() => setShown(null), 1700);
     return () => clearTimeout(t);
@@ -451,11 +460,17 @@ function BuzzFlash({ comp, live }: P) {
 // ── wrong-answer sting (buzzer lock-outs and theory pass-overs) ─────────────
 function WrongFlash({ comp, live }: P) {
   const [team, setTeam] = useState<Team | null>(null);
+  const [wasPass, setWasPass] = useState(false);
   const last = live.lockedOut[live.lockedOut.length - 1];
   const count = live.lockedOut.length;
+  const seen = useRef({ count, bonus: live.bonusSeq });
   useEffect(() => {
-    if (!count || !last) return;
+    const passed = live.bonusSeq > seen.current.bonus;
+    const grew = count > seen.current.count;
+    seen.current = { count, bonus: live.bonusSeq };
+    if (!grew || !last || (passed && comp.settings.bonusFlash)) return;
     setTeam(teamById(comp, last) ?? null);
+    setWasPass(passed);
     const t = setTimeout(() => setTeam(null), 1400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -467,8 +482,88 @@ function WrongFlash({ comp, live }: P) {
           <motion.div initial={{ scale: 0.3, rotate: -20 }} animate={{ scale: 1, rotate: 0, x: [0, -24, 24, -16, 16, 0] }} transition={{ duration: 0.6 }} className="sd-center" style={{ gap: 10 }}>
             <X size={260} color="#fff" strokeWidth={3.5} style={{ filter: 'drop-shadow(0 0 40px #ff2b4a)' }} />
             <div className="sd-display" style={{ fontSize: 120 }}>
-              {live.isBonus ? `Passed over!` : `Wrong — ${team.short}`}
+              {wasPass ? `Wrong — passed over!` : `Wrong — ${team.short}`}
             </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ── bonus pass-over: "BONUS!" with the question flying to the next team ─────
+function BonusFlash({ comp, live }: P) {
+  const [shown, setShown] = useState<number | null>(null);
+  const seen = useRef(live.bonusSeq);
+  useEffect(() => {
+    if (live.bonusSeq <= seen.current) return;
+    seen.current = live.bonusSeq;
+    setShown(live.bonusSeq);
+    const t = setTimeout(() => setShown(null), 3400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live.bonusSeq]);
+  const round = currentRound(comp, live);
+  const from = teamById(comp, live.bonusFrom);
+  const to = teamById(comp, live.buzzedTeam ?? live.directedTo);
+  return (
+    <AnimatePresence>
+      {shown !== null && from && to && (
+        <motion.div
+          key={shown}
+          className="sd-flash sd-bonus"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, scale: 1.08, filter: 'blur(10px)' }}
+          transition={{ duration: 0.3 }}
+          style={{ ['--from' as string]: from.color, ['--to' as string]: to.color }}
+        >
+          <div className="sd-bonus-rays" />
+          <motion.div className="sd-bonus-word sd-display" initial={{ scale: 4, opacity: 0, rotate: -8 }} animate={{ scale: 1, opacity: 1, rotate: -4 }} transition={{ type: 'spring', stiffness: 300, damping: 17 }}>
+            <Gift size={150} strokeWidth={2.4} />
+            Bonus!
+          </motion.div>
+          <div className="sd-bonus-row">
+            <motion.div className="sd-center" style={{ gap: 14 }} initial={{ x: 0, opacity: 1 }} animate={{ x: [0, 0, -30], opacity: [1, 1, 0.8] }} transition={{ duration: 1.1, times: [0, 0.5, 1] }}>
+              <div style={{ position: 'relative' }}>
+                <motion.div initial={{ filter: 'grayscale(0) brightness(1)' }} animate={{ filter: ['grayscale(0) brightness(1)', 'grayscale(0) brightness(1)', 'grayscale(1) brightness(0.55)'] }} transition={{ duration: 1.1, times: [0, 0.5, 1] }}>
+                  <TeamEmblem team={from} size={190} />
+                </motion.div>
+                <motion.div className="sd-bonus-x" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.45, type: 'spring', stiffness: 400, damping: 14 }}>
+                  <X size={150} strokeWidth={3.5} />
+                </motion.div>
+              </div>
+              <div className="sd-display" style={{ fontSize: 64 }}>
+                {from.short}
+              </div>
+            </motion.div>
+
+            <div className="sd-bonus-arrow">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <motion.span key={i} initial={{ opacity: 0, x: -60 }} animate={{ opacity: [0, 1, 0.25], x: [-60, 0, 40] }} transition={{ delay: 0.55 + i * 0.09, duration: 0.9, repeat: 1, repeatDelay: 0.15 }}>
+                  <ChevronRight size={120} strokeWidth={4} />
+                </motion.span>
+              ))}
+              <motion.div
+                className="sd-bonus-orb"
+                initial={{ left: '0%', scale: 0.4, opacity: 0 }}
+                animate={{ left: ['0%', '100%'], scale: [0.4, 1, 0.6], opacity: [0, 1, 0] }}
+                transition={{ delay: 0.6, duration: 0.9, ease: 'easeInOut' }}
+              />
+            </div>
+
+            <motion.div className="sd-center" style={{ gap: 14 }} initial={{ scale: 0, opacity: 0 }} animate={{ scale: [0, 1.25, 1], opacity: 1 }} transition={{ delay: 1.25, duration: 0.6, times: [0, 0.6, 1] }}>
+              <div className="sd-bonus-halo">
+                <TeamEmblem team={to} size={250} />
+              </div>
+              <div className="sd-display" style={{ fontSize: 84, color: '#fff', textShadow: `0 0 40px ${to.color}` }}>
+                {to.short}
+              </div>
+            </motion.div>
+          </div>
+          <motion.div className="sd-bonus-caption" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.5, duration: 0.5, ease }}>
+            Over to <b>{to.name}</b>
+            {round && round.bonus > 0 && <span className="sd-bonus-pts">for {round.bonus} pts</span>}
           </motion.div>
         </motion.div>
       )}
@@ -655,7 +750,7 @@ export function ChampionScene({ comp, live }: P) {
           </motion.div>
         ) : (
           <motion.div key="reveal" className="sd-scene" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <Fireworks colors={colors} />
+            {comp.settings.fireworks && <Fireworks colors={colors} />}
             <motion.div className="sd-abs" style={{ inset: 0, background: `radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${champ.color} 45%, transparent), transparent 60%)` }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1 }} />
             <div className="sd-abs sd-center" style={{ left: 0, right: 0, top: 70, zIndex: 4 }}>
               <motion.div initial={{ y: -300, rotate: -30, scale: 0.4 }} animate={{ y: 0, rotate: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 110, damping: 11 }} className="sd-float">
@@ -806,7 +901,7 @@ export function LowerThird({ comp, live }: P) {
               <div className="sd-chip-name" style={{ fontSize: comp.teams.length > 8 ? 30 : 40 }}>
                 {t.short}
               </div>
-              {comp.teams.length <= 6 && <div className="sd-chip-full">{t.name}</div>}
+              {comp.teams.length <= 6 && comp.settings.fullNames && <div className="sd-chip-full">{t.name}</div>}
             </div>
             <div className="sd-chip-score" style={{ fontSize: comp.teams.length > 8 ? 42 : 58 }}>
               <CountUp value={live.scores[t.id] ?? 0} />

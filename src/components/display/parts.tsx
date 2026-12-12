@@ -15,7 +15,7 @@ export function useHostNow(intervalMs = 100) {
 }
 
 // ── 1920×1080 stage, scaled to fit whatever box it sits in ────────────────────
-export function Stage({ theme, children, preview }: { theme: ThemeId; children: ReactNode; preview?: boolean }) {
+export function Stage({ theme, children, preview, lite }: { theme: ThemeId; children: ReactNode; preview?: boolean; lite?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   useLayoutEffect(() => {
@@ -29,7 +29,7 @@ export function Stage({ theme, children, preview }: { theme: ThemeId; children: 
   }, []);
   return (
     <div ref={box} className={`sd-viewport${preview ? ' preview' : ''}`} style={preview ? { position: 'absolute' } : undefined}>
-      <div className="sd-stage" style={{ ...(themeVars(theme) as CSSProperties), transform: `translate(-50%, -50%) scale(${scale})`, visibility: scale ? 'visible' : 'hidden' }}>
+      <div className={`sd-stage${lite ? ' sd-lite' : ''}`} style={{ ...(themeVars(theme) as CSSProperties), transform: `translate(-50%, -50%) scale(${scale})`, visibility: scale ? 'visible' : 'hidden' }}>
         {children}
       </div>
     </div>

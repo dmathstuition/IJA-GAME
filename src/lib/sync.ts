@@ -183,6 +183,7 @@ export function toPadState(comp: Competition, live: Live): PadState {
     lockedOut: live.lockedOut,
     answered: Object.keys(live.answers),
     directedTo: live.directedTo,
+    isBonus: live.isBonus,
     scores: live.scores,
   };
 }

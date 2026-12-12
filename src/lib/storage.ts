@@ -1,10 +1,10 @@
 // Local persistence + JSON backup/import. Everything lives in this browser —
 // no accounts, no server — so a show survives refreshes and works offline.
-import type { Choice, Competition, Live, Question, Round } from './types';
+import type { Bank, Choice, Competition, Live, Question, Round } from './types';
 import { CHOICES } from './types';
-import { freshLive, newRound, sampleCompetition, uid } from './defaults';
+import { freshLive, newRound, normalizeCompetition, sampleCompetition, uid } from './defaults';
 
-const K = { comp: 'showdown.competition.v1', live: 'showdown.live.v1', room: 'showdown.room.v1' };
+const K = { comp: 'showdown.competition.v1', live: 'showdown.live.v1', room: 'showdown.room.v1', banks: 'showdown.banks.v1' };
 
 function read<T>(key: string): T | null {
   try {
@@ -27,8 +27,13 @@ function write(key: string, value: unknown): string | null {
 }
 
 export function loadCompetition(): Competition {
-  return read<Competition>(K.comp) ?? sampleCompetition();
+  const saved = read<Competition>(K.comp);
+  return saved ? normalizeCompetition(saved) : sampleCompetition();
 }
+
+// ── question banks (kept separately so they survive across competitions) ──
+export const loadBanks = (): Bank[] => read<Bank[]>(K.banks) ?? [];
+export const saveBanks = (b: Bank[]) => write(K.banks, b);
 export const saveCompetition = (c: Competition) => write(K.comp, c);
 
 export function loadLive(comp: Competition): Live {
@@ -117,7 +122,7 @@ export function parseQuestionImport(text: string): { rounds?: Round[]; competiti
     return parseCsv(text);
   }
   if (data && typeof data === 'object' && !Array.isArray(data) && Array.isArray((data as Loose).teams) && Array.isArray((data as Loose).rounds)) {
-    return { competition: data as Competition };
+    return { competition: normalizeCompetition(data as Competition) };
   }
   const sections: { name: string; questions: unknown[] }[] = [];
   if (Array.isArray(data)) sections.push({ name: 'Imported questions', questions: data });

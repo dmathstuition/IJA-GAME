@@ -1,4 +1,4 @@
-import type { Competition, Live, Question, Round, RoundType, Team } from './types';
+import type { Competition, Live, Question, Round, RoundType, ShowSettings, Team } from './types';
 import { TEAM_COLORS } from './theme';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -34,7 +34,39 @@ export function newRound(type: RoundType, title?: string): Round {
     time: base[2],
     bonus: Math.round(base[0] / 2),
     theoryMode: 'directed',
+    bonusOn: type === 'theory',
+    bonusTime: type === 'theory' ? 30 : 10,
+    bonusPasses: 1,
     questions: [],
+  };
+}
+
+export const DEFAULT_SETTINGS: ShowSettings = {
+  answerSecs: 10,
+  allowNegative: true,
+  sound: true,
+  volume: 0.8,
+  ticks: true,
+  motion: 'full',
+  buzzFlash: true,
+  bonusFlash: true,
+  fireworks: true,
+  fullNames: true,
+};
+
+/** Fill in fields added after a competition was saved (older backups / storage). */
+export function normalizeCompetition(c: Competition): Competition {
+  return {
+    ...c,
+    settings: { ...DEFAULT_SETTINGS, ...(c.settings ?? {}) },
+    rounds: (c.rounds ?? []).map((r) => ({
+      ...newRound(r.type),
+      ...r,
+      bonusOn: r.bonusOn ?? r.type === 'theory',
+      bonusTime: r.bonusTime ?? (r.type === 'theory' ? 30 : 10),
+      bonusPasses: r.bonusPasses ?? 1,
+    })),
+    teams: c.teams ?? [],
   };
 }
 
@@ -98,6 +130,7 @@ export function sampleCompetition(): Competition {
     theme: 'royal',
     teams,
     rounds: [mcq, buzzer, rapid, theory],
+    settings: { ...DEFAULT_SETTINGS },
   };
 }
 
@@ -126,5 +159,8 @@ export function freshLive(comp: Competition): Live {
     muted: false,
     awards: [],
     buzzSeq: 0,
+    bonusSeq: 0,
+    bonusFrom: null,
+    passes: 0,
   };
 }
