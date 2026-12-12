@@ -114,7 +114,17 @@ export interface Competition {
   settings: ShowSettings;
 }
 
-export type Scene = 'welcome' | 'teams' | 'round' | 'question' | 'scores' | 'champion' | 'break' | 'hold';
+export type Scene = 'welcome' | 'teams' | 'round' | 'question' | 'scores' | 'champion' | 'break' | 'hold' | 'camera';
+
+/** Live camera on the audience display (for showing contestants / live streams). */
+export interface CamState {
+  /** off; corner = picture-in-picture over the graphics; full = camera fills the screen with the question as a lower panel. */
+  layout: 'off' | 'corner' | 'full';
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  size: 's' | 'm' | 'l';
+  /** Caption on the camera, e.g. "Live from the hall". */
+  caption: string;
+}
 
 /** Question lifecycle. Not every round type uses every phase. */
 export type Phase =
@@ -182,6 +192,7 @@ export interface Live {
   bonusFrom: string | null;
   /** Bonus passes used on the current question. */
   passes: number;
+  cam: CamState;
 }
 
 /** What phones receive — never contains answers. */

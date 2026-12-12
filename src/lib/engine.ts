@@ -3,7 +3,7 @@
 //  writer; every function returns a NEW object with `rev` bumped, so displays
 //  can apply the highest revision they've seen and ignore stale messages.
 // ─────────────────────────────────────────────────────────────────────────────
-import type { Choice, Competition, Live, Phase, Question, Round, Scene, Timer } from './types';
+import type { CamState, Choice, Competition, Live, Phase, Question, Round, Scene, Timer } from './types';
 import { uid } from './defaults';
 
 const bump = (live: Live, patch: Partial<Live>): Live => ({ ...live, ...patch, rev: live.rev + 1 });
@@ -73,6 +73,7 @@ export function syncTeams(comp: Competition, live: Live): Live {
 export const setScene = (live: Live, scene: Scene): Live => bump(live, { scene });
 export const setTicker = (live: Live, ticker: string): Live => bump(live, { ticker });
 export const setMuted = (live: Live, muted: boolean): Live => bump(live, { muted });
+export const setCam = (live: Live, patch: Partial<CamState>): Live => bump(live, { cam: { ...live.cam, ...patch } });
 export const startBreak = (live: Live, label: string, minutes: number, now: number): Live =>
   bump(live, { scene: 'break', breakLabel: label || "We'll be right back", breakEndsAt: minutes > 0 ? now + minutes * 60_000 : null });
 

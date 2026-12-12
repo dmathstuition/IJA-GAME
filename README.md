@@ -50,6 +50,19 @@ Under **Setup → Show settings** you can change:
 - **Full** or **Lite** motion. Lite gives a calmer background, no particles and quicker transitions, for older laptops and projectors.
 - Each big effect on or off: the buzz flash, the bonus animation, champion fireworks, and full school names on the score strip.
 
+## Live camera and live streaming (optional)
+
+**Camera on the projector.** Plug a camera into the computer that runs the display. This can be a USB webcam, an HDMI capture card from a video camera, or a phone running a phone-as-webcam app. Then use the **Live camera & streaming** card on the host console:
+
+- **Off**: no camera.
+- **Corner**: the camera appears in a box over the normal graphics. You can pick the corner and the size, S, M or L. The box covers part of the graphics, so move it as needed.
+- **Full + question**: the camera fills the screen, so the audience sees the contestants. The question, its options, the timer and the status sit in a panel at the bottom, with the scores below. This works for every round type, including the buzz, wrong-answer and bonus animations.
+- **Camera only**: a full-screen camera scene with a LIVE caption (e.g. "Live from the main hall") and the scores. Use it between rounds.
+
+The browser asks once for camera permission on the display computer. Move the mouse on the display to show a small picker in the bottom-left corner. Use it to choose the camera and to mirror the picture.
+
+**Live streaming (YouTube, Facebook…) with OBS.** Click **Copy streaming overlay link (OBS)** and add it in OBS as a *Browser source* at 1920×1080, above your camera source. The overlay is transparent wherever the camera should show (with Full + question or Camera only) and solid for full-screen graphics such as the leaderboard and the champion screen. For the Corner layout, size a second camera source in OBS to fit the box. The overlay link carries the secret display key, so keep it private. It needs the online keys below.
+
 ## Offline and online
 
 - **Offline (one laptop)**: the host and display windows talk over `BroadcastChannel`. No internet is needed. Everything is saved in the browser's `localStorage`.
@@ -80,7 +93,7 @@ src/lib/engine.ts        pure state transitions for every round type
 src/lib/sync.ts          BroadcastChannel + Supabase Realtime transport
 src/lib/storage.ts       localStorage, backup, CSV/JSON question import, image compression
 src/lib/sound.ts         synthesised SFX
-src/components/display/  the broadcast graphics (scenes, lower third, effects)
+src/components/display/  the broadcast graphics (scenes, lower third, effects, live camera)
 src/components/host/     host console (live control, setup, question banks)
 src/components/buzz/     phone buzzer
 ```

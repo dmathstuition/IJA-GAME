@@ -11,10 +11,10 @@ import { AutoFit, CountUp, Emblem, Fireworks, TimerRing, useHostNow } from './pa
 
 type P = { comp: Competition; live: Live };
 
-const ease = [0.16, 1, 0.3, 1] as const;
+export const ease = [0.16, 1, 0.3, 1] as const;
 const ROUND_ICON: Record<RoundType, typeof Zap> = { buzzer: Zap, mcq: ListChecks, rapid: Flame, theory: BookOpen };
 
-const teamById = (comp: Competition, id: string | null | undefined) => comp.teams.find((t) => t.id === id);
+export const teamById = (comp: Competition, id: string | null | undefined) => comp.teams.find((t) => t.id === id);
 const ranked = (comp: Competition, live: Live) => [...comp.teams].sort((a, b) => (live.scores[b.id] ?? 0) - (live.scores[a.id] ?? 0));
 const sponsors = (comp: Competition) =>
   comp.sponsors
@@ -22,7 +22,7 @@ const sponsors = (comp: Competition) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-function TeamEmblem({ team, size }: { team: Team; size: number }) {
+export function TeamEmblem({ team, size }: { team: Team; size: number }) {
   return <Emblem color={team.color} logo={team.logo} text={team.short} size={size} />;
 }
 
@@ -187,7 +187,7 @@ export function RoundScene({ comp, live }: P) {
 // ═════════════════════════════════════════════════════════════════════════════
 //  QUESTION
 // ═════════════════════════════════════════════════════════════════════════════
-function StatusLine({ text, color = 'var(--accent2)', pulse }: { text: string; color?: string; pulse?: boolean }) {
+export function StatusLine({ text, color = 'var(--accent2)', pulse }: { text: string; color?: string; pulse?: boolean }) {
   return (
     <AnimatePresence mode="wait">
       <motion.div key={text} initial={{ opacity: 0, y: 20, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.35 }} className={`sd-display${pulse ? ' sd-pulse' : ''}`} style={{ fontSize: 54, color, textAlign: 'center', textShadow: `0 0 30px ${color}` }}>
@@ -263,7 +263,7 @@ function QuestionCard({ text, image, height, qKey, tag }: { text: string; image?
   );
 }
 
-function QTag({ children, bg = 'var(--accent)', color = '#1b1200' }: { children: React.ReactNode; bg?: string; color?: string }) {
+export function QTag({ children, bg = 'var(--accent)', color = '#1b1200' }: { children: React.ReactNode; bg?: string; color?: string }) {
   return (
     <motion.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.3 }} className="sd-display" style={{ fontSize: 32, padding: '6px 20px', borderRadius: 12, background: bg, color, boxShadow: `0 8px 26px color-mix(in srgb, ${bg} 50%, transparent)`, display: 'flex', alignItems: 'center', gap: 10 }}>
       {children}
@@ -278,6 +278,38 @@ function SidePanel({ children }: { children: React.ReactNode }) {
       {children}
     </div>
   );
+}
+
+/** The one-line status under the timer, shared by the full graphics and the camera layout. */
+export function questionStatus(comp: Competition, live: Live, round: Round): { status: string; statusColor: string; pulse: boolean } {
+  const revealed = live.phase === 'revealed';
+  const buzzed = teamById(comp, live.buzzedTeam);
+  const directed = teamById(comp, live.directedTo);
+  const correct = live.correctTeams.map((id) => teamById(comp, id)).filter(Boolean) as Team[];
+  const answered = Object.keys(live.answers).length;
+  let status = '';
+  let statusColor = 'var(--accent2)';
+  let pulse = false;
+  if (round.type === 'buzzer') {
+    if (live.phase === 'reading') status = live.lockedOut.length && live.lockedOut.length >= comp.teams.length ? 'No one got it' : 'Listen carefully…';
+    if (live.phase === 'open') (status = 'Buzzers open!'), (statusColor = '#22e08a'), (pulse = true);
+    if (live.phase === 'buzzed' && buzzed) (status = live.isBonus ? `Bonus: ${buzzed.short} to answer` : `${buzzed.short} to answer`), (statusColor = buzzed.color);
+    if (live.phase === 'reading' && live.isBonus && live.lockedOut.length) (status = 'No bonus taken'), (statusColor = 'var(--accent)');
+  } else if (round.type === 'mcq') {
+    if (live.phase === 'reading') status = 'Get ready…';
+    if (live.phase === 'open') (status = `Lock in! ${answered}/${comp.teams.length}`), (pulse = true);
+    if (live.phase === 'locked') (status = 'Answers locked'), (statusColor = 'var(--accent)');
+  } else if (round.type === 'theory') {
+    if (live.phase === 'reading') status = directed && round.theoryMode === 'directed' ? (live.isBonus ? `Bonus to ${directed.short}` : `Over to ${directed.short}`) : 'Listen carefully…';
+    if (live.phase === 'open') {
+      pulse = true;
+      status = live.isBonus && directed ? `Bonus: ${directed.short} thinking` : 'Thinking time';
+      if (live.isBonus && directed) statusColor = directed.color;
+    }
+  }
+  if (revealed) (status = correct.length ? (correct.length === 1 ? `${correct[0].short} scores!` : `${correct.length} teams score!`) : 'The answer is…'), (statusColor = correct.length ? '#22e08a' : 'var(--accent)');
+
+  return { status, statusColor, pulse };
 }
 
 export function QuestionScene({ comp, live }: P) {
@@ -317,28 +349,7 @@ export function QuestionScene({ comp, live }: P) {
     </>
   );
 
-  // What the status line says.
-  let status = '';
-  let statusColor = 'var(--accent2)';
-  let pulse = false;
-  if (round.type === 'buzzer') {
-    if (live.phase === 'reading') status = live.lockedOut.length && live.lockedOut.length >= comp.teams.length ? 'No one got it' : 'Listen carefully…';
-    if (live.phase === 'open') (status = 'Buzzers open!'), (statusColor = '#22e08a'), (pulse = true);
-    if (live.phase === 'buzzed' && buzzed) (status = live.isBonus ? `Bonus: ${buzzed.short} to answer` : `${buzzed.short} to answer`), (statusColor = buzzed.color);
-    if (live.phase === 'reading' && live.isBonus && live.lockedOut.length) (status = 'No bonus taken'), (statusColor = 'var(--accent)');
-  } else if (round.type === 'mcq') {
-    if (live.phase === 'reading') status = 'Get ready…';
-    if (live.phase === 'open') (status = `Lock in! ${answered}/${comp.teams.length}`), (pulse = true);
-    if (live.phase === 'locked') (status = 'Answers locked'), (statusColor = 'var(--accent)');
-  } else if (round.type === 'theory') {
-    if (live.phase === 'reading') status = directed && round.theoryMode === 'directed' ? (live.isBonus ? `Bonus to ${directed.short}` : `Over to ${directed.short}`) : 'Listen carefully…';
-    if (live.phase === 'open') {
-      pulse = true;
-      status = live.isBonus && directed ? `Bonus: ${directed.short} thinking` : 'Thinking time';
-      if (live.isBonus && directed) statusColor = directed.color;
-    }
-  }
-  if (revealed) (status = correct.length ? (correct.length === 1 ? `${correct[0].short} scores!` : `${correct.length} teams score!`) : 'The answer is…'), (statusColor = correct.length ? '#22e08a' : 'var(--accent)');
+  const { status, statusColor, pulse } = questionStatus(comp, live, round);
 
   return (
     <div className="sd-scene">
@@ -422,7 +433,7 @@ function QuestionTeaser({ comp, live, round }: P & { round: Round }) {
 }
 
 // ── buzz takeover: full-screen team-colour burst on every new buzz ─────────
-function BuzzFlash({ comp, live }: P) {
+export function BuzzFlash({ comp, live }: P) {
   const [shown, setShown] = useState<number | null>(null);
   const seen = useRef(live.buzzSeq);
   useEffect(() => {
@@ -458,7 +469,7 @@ function BuzzFlash({ comp, live }: P) {
 }
 
 // ── wrong-answer sting (buzzer lock-outs and theory pass-overs) ─────────────
-function WrongFlash({ comp, live }: P) {
+export function WrongFlash({ comp, live }: P) {
   const [team, setTeam] = useState<Team | null>(null);
   const [wasPass, setWasPass] = useState(false);
   const last = live.lockedOut[live.lockedOut.length - 1];
@@ -492,7 +503,7 @@ function WrongFlash({ comp, live }: P) {
 }
 
 // ── bonus pass-over: "BONUS!" with the question flying to the next team ─────
-function BonusFlash({ comp, live }: P) {
+export function BonusFlash({ comp, live }: P) {
   const [shown, setShown] = useState<number | null>(null);
   const seen = useRef(live.bonusSeq);
   useEffect(() => {
@@ -650,7 +661,7 @@ function RapidView({ comp, live, round }: P & { round: Round }) {
   );
 }
 
-function Tally({ n, good }: { n: number; good?: boolean }) {
+export function Tally({ n, good }: { n: number; good?: boolean }) {
   const c = good ? '#22e08a' : '#ff4d6d';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 24px', borderRadius: 18, background: `color-mix(in srgb, ${c} 18%, transparent)`, border: `2px solid ${c}` }}>
