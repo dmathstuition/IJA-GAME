@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 'use client';
 
+import { useEffect, useState } from 'react';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { Choice, Competition, Live, PadState } from './types';
 import { currentQuestion, currentRound } from './engine';
@@ -35,6 +36,50 @@ function supabase(): SupabaseClient | null {
   return client;
 }
 export const onlineAvailable = () => !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+
+/**
+ * Why the online link is failing:
+ *  • 'no-internet' — this device can't reach the web at all;
+ *  • 'server-down' — the internet works but the Supabase project doesn't answer
+ *    (a free project is paused after about a week without use, or it was deleted);
+ *  • 'refused'     — the server answers but Realtime won't let us join.
+ */
+export type LinkProblem = 'no-internet' | 'server-down' | 'refused';
+export async function diagnoseLink(): Promise<LinkProblem> {
+  const ping = async (url: string, headers?: Record<string, string>) => {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 8000);
+      await fetch(url, { cache: 'no-store', headers, signal: ctl.signal });
+      clearTimeout(t);
+      return true; // any HTTP answer (even 401) means the host is reachable
+    } catch {
+      return false;
+    }
+  };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'no-internet';
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (base && anon && (await ping(`${base}/auth/v1/health`, { apikey: anon }))) return 'refused';
+  return (await ping(`/manifest.webmanifest?ping=${Date.now()}`)) ? 'server-down' : 'no-internet';
+}
+
+/** Diagnoses the online link while it is failing (re-checked every 20 s). */
+export function useLinkProblem(status: LinkStatus): LinkProblem | null {
+  const [problem, setProblem] = useState<LinkProblem | null>(null);
+  useEffect(() => {
+    if (status !== 'error') return setProblem(null);
+    let alive = true;
+    const run = () => diagnoseLink().then((p) => alive && setProblem(p));
+    run();
+    const id = setInterval(run, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [status]);
+  return problem;
+}
 
 /** A Supabase broadcast topic that queues sends until it is subscribed. */
 class Topic {

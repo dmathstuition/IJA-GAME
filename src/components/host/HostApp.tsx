@@ -7,7 +7,7 @@ import { buzz, currentRound, setMuted, submitAnswer, syncTeams, tick } from '@/l
 import { freshLive } from '@/lib/defaults';
 import { blobToChunks, getMedia } from '@/lib/media';
 import { loadBanks, loadCompetition, loadLive, loadRoom, newRoom, saveBanks, saveCompetition, saveLive, type Room } from '@/lib/storage';
-import { HostLink, onlineAvailable, toPadState, type ClientMsg, type LinkStatus } from '@/lib/sync';
+import { HostLink, onlineAvailable, toPadState, useLinkProblem, type ClientMsg, type LinkStatus } from '@/lib/sync';
 import type { Bank, Competition, Live } from '@/lib/types';
 import { useInstallPrompt } from '../Pwa';
 import { BankManager } from './Banks';
@@ -25,6 +25,7 @@ export default function HostApp() {
   const [tab, setTab] = useState<'live' | 'setup' | 'banks'>('live');
   const [banks, setBanks] = useState<Bank[] | null>(null);
   const [status, setStatus] = useState<LinkStatus>('connecting');
+  const linkProblem = useLinkProblem(status);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [undoCount, setUndoCount] = useState(0);
@@ -279,6 +280,26 @@ export default function HostApp() {
       </header>
 
       {saveError && <div className="h-banner bad">{saveError}</div>}
+      {status === 'error' && (
+        <div className="h-banner bad">
+          {linkProblem === 'server-down' ? (
+            <>
+              Phones and remote displays can&apos;t connect: the online server (your Supabase project) isn&apos;t responding. Free Supabase projects pause after about a week
+              without use. Open <b>supabase.com/dashboard</b>, choose the project and click <b>Restore project</b>, then wait a couple of minutes. Keyboard buzzers
+              and the display on this laptop keep working meanwhile.
+            </>
+          ) : linkProblem === 'refused' ? (
+            <>
+              Phones can&apos;t join: the Supabase server answers but Realtime refused the room. In the Supabase dashboard, check that Realtime is enabled and that
+              public channels are allowed (Realtime → Settings).
+            </>
+          ) : linkProblem === 'no-internet' ? (
+            <>This laptop is offline, so phones can&apos;t connect. Keyboard buzzers and the display on this laptop still work.</>
+          ) : (
+            <>The online link is down — checking why…</>
+          )}
+        </div>
+      )}
 
       {tab === 'live' && (
         <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} streamLink={online ? `${remoteDisplay}&overlay=1` : null} copy={copy} />
