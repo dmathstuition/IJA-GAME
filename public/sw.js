@@ -56,6 +56,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Supabase etc. go straight to the network
   if (req.headers.get('RSC') || url.searchParams.has('_rsc')) return; // router data, never cached
+  if (url.searchParams.has('ping')) return; // connection checks must really hit the network
 
   // Hashed build files never change: cache first.
   if (url.pathname.startsWith('/_next/static/')) {

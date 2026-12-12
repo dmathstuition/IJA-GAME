@@ -5,11 +5,20 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import { Check, Lock, LogOut, Radio, WifiOff } from 'lucide-react';
-import { onlineAvailable, ViewerLink, type LinkStatus } from '@/lib/sync';
+import { onlineAvailable, useLinkProblem, ViewerLink, type LinkProblem, type LinkStatus } from '@/lib/sync';
 import { CHOICES, type Choice, type PadState } from '@/lib/types';
 import './buzz.css';
 
 const teamKey = (room: string) => `showdown.pad.team.${room}`;
+
+const padProblem = (p: LinkProblem | null) =>
+  p === 'no-internet'
+    ? 'This phone is offline. Check Wi-Fi or mobile data.'
+    : p === 'server-down'
+      ? "The quiz's online server isn't responding. Please tell the organiser."
+      : p === 'refused'
+        ? 'The quiz server refused the connection. Please tell the organiser.'
+        : 'Cannot reach the quiz — checking why…';
 
 export default function BuzzApp() {
   const params = useSearchParams();
@@ -18,6 +27,7 @@ export default function BuzzApp() {
   const [code, setCode] = useState('');
   const [pad, setPad] = useState<PadState | null>(null);
   const [status, setStatus] = useState<LinkStatus>('connecting');
+  const problem = useLinkProblem(status);
   const [teamId, setTeamId] = useState<string | null>(null);
   const [sent, setSent] = useState<{ kind: 'buzz' | Choice; q: string } | null>(null);
   const link = useRef<ViewerLink | null>(null);
@@ -83,7 +93,7 @@ export default function BuzzApp() {
       <div className="b-app b-center">
         <div className="b-spinner" />
         <h2>Connecting to room {room}…</h2>
-        <p>{status === 'error' ? 'Cannot reach the quiz. Check your internet connection.' : status === 'offline-only' ? 'This server has no online link configured.' : 'Waiting for the host console.'}</p>
+        <p>{status === 'error' ? padProblem(problem) : status === 'offline-only' ? 'This server has no online link configured.' : 'Waiting for the host console.'}</p>
       </div>
     );
   }
@@ -222,7 +232,7 @@ export default function BuzzApp() {
       </header>
       {status === 'error' && (
         <div className="b-warn">
-          <WifiOff size={14} /> Connection lost — reconnecting…
+          <WifiOff size={14} /> {problem === 'no-internet' || !problem ? 'Connection lost — reconnecting…' : padProblem(problem)}
         </div>
       )}
       {body}

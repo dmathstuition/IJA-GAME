@@ -8,7 +8,7 @@ import { normalizeCompetition } from '@/lib/defaults';
 import { mediaRefs, prefetchMedia, receiveChunk, setMediaRequester } from '@/lib/media';
 import { setVolume, sfx, unlockAudio } from '@/lib/sound';
 import { loadRoom } from '@/lib/storage';
-import { ViewerLink, type LinkStatus } from '@/lib/sync';
+import { useLinkProblem, ViewerLink, type LinkStatus } from '@/lib/sync';
 import type { Competition, Live } from '@/lib/types';
 import type { CamSource } from './camera';
 import { DisplayView } from './DisplayView';
@@ -153,6 +153,7 @@ export default function DisplayApp() {
   const [live, setLive] = useState<Live | null>(null);
   const [skew, setSkew] = useState(0);
   const [status, setStatus] = useState<LinkStatus>('connecting');
+  const linkProblem = useLinkProblem(status);
   const [started, setStarted] = useState(preview || overlayMode);
   const [camPrefs, setCamPrefs] = useState<CamPrefs>({ deviceId: '', mirror: false });
   const [mouseAt, setMouseAt] = useState(0);
@@ -252,7 +253,7 @@ export default function DisplayApp() {
           <b>Waiting for the host…</b>
           <span>
             Room <strong style={{ color: '#ffc83d', letterSpacing: 3 }}>{room || '·····'}</strong> ·{' '}
-            {status === 'offline-only' ? 'local link (same computer)' : status === 'online' ? 'online' : status === 'error' ? 'online link failed — check the internet' : 'connecting…'}
+            {status === 'offline-only' ? 'local link (same computer)' : status === 'online' ? 'online' : status === 'error' ? (linkProblem === 'server-down' ? "the online server isn't responding — the organiser needs to restore the Supabase project" : linkProblem === 'refused' ? 'the online server refused the room' : linkProblem === 'no-internet' ? 'this computer is offline' : 'online link failed') : 'connecting…'}
           </span>
           <p style={{ color: '#7d87b5', fontSize: 15, maxWidth: 520, margin: '18px auto 0' }}>Open the host console in another window of this browser, or use the remote display link it gives you.</p>
         </div>
