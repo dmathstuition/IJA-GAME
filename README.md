@@ -63,6 +63,33 @@ The browser asks once for camera permission on the display computer. Move the mo
 
 **Live streaming (YouTube, Facebook…) with OBS.** Click **Copy streaming overlay link (OBS)** and add it in OBS as a *Browser source* at 1920×1080, above your camera source. The overlay is transparent wherever the camera should show (with Full + question or Camera only) and solid for full-screen graphics such as the leaderboard and the champion screen. For the Corner layout, size a second camera source in OBS to fit the box. The overlay link carries the secret display key, so keep it private. It needs the online keys below.
 
+## Show polish
+
+- **Countdown to show start**: on the Live tab, under *Show opening & music*, set a countdown in minutes or to a time of day (for example 10:00). The display shows flipping digits, the school logos and your sponsors while guests arrive. Space goes to the welcome screen.
+- **Walk-on intros**: in Setup, click the person button next to a school to add a team photo, a tagline and up to six contestants, each with a photo and a role. On the Live tab, tap a school under *Walk-on intros*; Space moves on to the next school, and after the last one it shows all the teams. A school with no contestants gets a big "Let's hear it for…" instead.
+- **Music**: upload four looping tracks in Setup → *Music & sponsor slides*:
+  - Opening plays on the countdown and welcome screens.
+  - Walk-on plays on the school intros.
+  - Break plays on breaks, sponsor slides and hold.
+  - Champion plays on the winner screen (after the drum roll) and on highlights.
+
+  Music fades between screens and stays silent during questions. The host can switch it off live, and the display's mute button silences it too.
+- **Sponsor slides**: upload adverts (up to 20) with optional captions. The *Sponsors* screen plays them as a slideshow, and every screen shows the same slide at the same time.
+- **Highlights**: at the end, the *Highlights* screen awards cards for:
+  - top scorers
+  - fastest fingers (the quickest buzz)
+  - sharpest shooters (best accuracy)
+  - buzzer masters
+  - best round
+  - bonus hunters
+  - rapid-fire record
+
+  Stats are collected automatically as you play.
+- **Maths**: in questions and options, type `x^2`, `x_1`, `sqrt(16)`, `√2` or `frac{1}{2}` to get proper powers, subscripts, roots and fractions. The toolbar above the questions inserts them for you, and a preview shows under the question.
+- **Install as an app**: on Chrome or Edge, click **Install app** on the host console (or use the install icon in the address bar). After the first visit, the host, display and buzzer pages open even with no internet at the venue.
+
+Photos, slides and music are stored in the browser (IndexedDB), not in the setup itself, so the setup stays small enough to sync. A remote display downloads each file from the host once, the first time it needs it, then keeps it. **Export backup** includes them, so you can move a full show to another laptop.
+
 ## Offline and online
 
 - **Offline (one laptop)**: the host and display windows talk over `BroadcastChannel`. No internet is needed. Everything is saved in the browser's `localStorage`.
@@ -70,7 +97,7 @@ The browser asks once for camera permission on the display computer. Move the mo
   - Phones join the public room topic and only ever receive a sanitised state, never the answers.
   - **Remote display** links carry a secret key and get the full show. Keep them private.
   - Anyone with the room code can open the buzzer page and pick any school, so share the code only with the contestants.
-  - Keep pictures small: the whole setup, images included, is re-sent to remote displays whenever it changes.
+  - Keep logos and question pictures small: they are part of the setup, which is re-sent to remote displays whenever it changes. Photos, slides and music are sent separately, once.
 
 The host console is the single source of truth. Every change bumps a revision number, and viewers apply the newest one. Timers are sent as absolute end times and corrected for clock skew.
 
@@ -83,7 +110,7 @@ npm run typecheck
 npm run build
 ```
 
-Built with Next.js 15 (App Router), React 19, `motion` for animation, `lucide-react` for icons, and WebAudio for synthesised sound effects (no audio files).
+Built with Next.js 15 (App Router), React 19, `motion` for animation, `lucide-react` for icons, WebAudio for synthesised sound effects, and an optional service worker (`public/sw.js`) for offline use.
 
 ## Code map
 
@@ -93,6 +120,8 @@ src/lib/engine.ts        pure state transitions for every round type
 src/lib/sync.ts          BroadcastChannel + Supabase Realtime transport
 src/lib/storage.ts       localStorage, backup, CSV/JSON question import, image compression
 src/lib/sound.ts         synthesised SFX
+src/lib/media.ts         IndexedDB store for photos, slides and music, plus chunked transfer to remote displays
+src/components/MathText.tsx  powers, roots and fractions in question text
 src/components/display/  the broadcast graphics (scenes, lower third, effects, live camera)
 src/components/host/     host console (live control, setup, question banks)
 src/components/buzz/     phone buzzer

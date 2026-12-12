@@ -5,12 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import { Camera, MonitorPlay, Wifi } from 'lucide-react';
 import { currentRound, remainingMs } from '@/lib/engine';
 import { normalizeCompetition } from '@/lib/defaults';
+import { mediaRefs, prefetchMedia, receiveChunk, setMediaRequester } from '@/lib/media';
 import { setVolume, sfx, unlockAudio } from '@/lib/sound';
 import { loadRoom } from '@/lib/storage';
 import { ViewerLink, type LinkStatus } from '@/lib/sync';
 import type { Competition, Live } from '@/lib/types';
 import type { CamSource } from './camera';
 import { DisplayView } from './DisplayView';
+import { useMusic } from './music';
 
 const CAM_KEY = 'showdown.cam.v1';
 type CamPrefs = { deviceId: string; mirror: boolean };
@@ -167,7 +169,11 @@ export default function DisplayApp() {
       (m) => {
         const s = m.now - Date.now();
         if (skewRef.current === null || Math.abs(s - skewRef.current) > 400) (skewRef.current = s), setSkew(s);
-        if (m.t === 'config') setComp(normalizeCompetition(m.cfg));
+        if (m.t === 'config') {
+          const c = normalizeCompetition(m.cfg);
+          setComp(c);
+          prefetchMedia(mediaRefs(c));
+        } else if (m.t === 'media') void receiveChunk(m);
         else if (m.t === 'live' && m.live.rev >= revRef.current) {
           revRef.current = m.live.rev;
           setLive(m.live);
@@ -176,7 +182,12 @@ export default function DisplayApp() {
       setStatus,
     );
     linkRef.current = link;
-    return () => link.close();
+    // Remote displays fetch photos, slides and music from the host the first time they need them.
+    setMediaRequester((id) => link.send({ t: 'media?', id }));
+    return () => {
+      setMediaRequester(null);
+      link.close();
+    };
   }, [params]);
 
   // Keyboard buzzers: forward key presses to the host console.
@@ -190,6 +201,7 @@ export default function DisplayApp() {
   }, []);
 
   useShowSounds(comp, live, started && !preview, skew);
+  useMusic(comp, live, started && !preview);
 
   // ── camera ──
   useEffect(() => setCamPrefs(loadCamPrefs()), []);

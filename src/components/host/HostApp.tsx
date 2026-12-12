@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BookMarked, Copy, ExternalLink, MonitorPlay, Radio, RefreshCw, Settings2, Smartphone, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { BookMarked, Copy, Download, ExternalLink, MonitorPlay, Radio, RefreshCw, Settings2, Smartphone, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { buzz, currentRound, setMuted, submitAnswer, syncTeams, tick } from '@/lib/engine';
 import { freshLive } from '@/lib/defaults';
+import { blobToChunks, getMedia } from '@/lib/media';
 import { loadBanks, loadCompetition, loadLive, loadRoom, newRoom, saveBanks, saveCompetition, saveLive, type Room } from '@/lib/storage';
 import { HostLink, onlineAvailable, toPadState, type ClientMsg, type LinkStatus } from '@/lib/sync';
 import type { Bank, Competition, Live } from '@/lib/types';
+import { useInstallPrompt } from '../Pwa';
 import { BankManager } from './Banks';
 import { LiveConsole } from './LiveConsole';
 import { Setup } from './Setup';
@@ -16,6 +18,7 @@ import './host.css';
 export type Apply = (fn: (live: Live, now: number) => Live, opts?: { undoable?: boolean }) => void;
 
 export default function HostApp() {
+  const install = useInstallPrompt();
   const [comp, setComp] = useState<Competition | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
@@ -124,6 +127,29 @@ export default function HostApp() {
     [apply],
   );
 
+  // ── media for remote displays: one file at a time, chunks paced for the realtime link ──
+  const mediaQueue = useRef<string[]>([]);
+  const mediaBusy = useRef(false);
+  const serveMedia = useCallback(async (id: string) => {
+    if (!/^[a-z0-9]{1,40}$/i.test(id) || mediaQueue.current.includes(id)) return;
+    mediaQueue.current.push(id);
+    if (mediaBusy.current) return;
+    mediaBusy.current = true;
+    while (mediaQueue.current.length) {
+      const next = mediaQueue.current[0];
+      const blob = await getMedia(`media:${next}`);
+      if (blob) {
+        const parts = await blobToChunks(blob);
+        for (let i = 0; i < parts.length; i++) {
+          linkRef.current?.sendMedia({ t: 'media', id: next, mime: blob.type, i, n: parts.length, data: parts[i], now: Date.now() });
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+      mediaQueue.current.shift();
+    }
+    mediaBusy.current = false;
+  }, []);
+
   const onClient = useCallback(
     (m: ClientMsg) => {
       const c = compRef.current;
@@ -131,12 +157,13 @@ export default function HostApp() {
       if (!c || !l) return;
       if (m.t === 'key') return void handleTeamKey(m.key);
       if (m.t === 'hello') return;
+      if (m.t === 'media?') return void serveMedia(m.id);
       if (!c.teams.some((t) => t.id === m.teamId)) return;
       const type = currentRound(c, l)?.type;
       if (m.t === 'buzz' && type === 'buzzer') apply((x, now) => buzz(c, x, m.teamId, now));
       if (m.t === 'answer' && type === 'mcq') apply((x, now) => submitAnswer(x, m.teamId, m.choice, now));
     },
-    [apply, handleTeamKey],
+    [apply, handleTeamKey, serveMedia],
   );
   const onClientRef = useRef(onClient);
   onClientRef.current = onClient;
@@ -219,6 +246,11 @@ export default function HostApp() {
           <i className={`h-dot ${status}`} title={status === 'offline-only' ? 'Local only (no internet link configured)' : status} />
         </div>
         <div className="h-top-actions">
+          {install && (
+            <button className="h-btn ghost" onClick={install} title="Install Showdown as an app — it then opens even with no internet at the venue">
+              <Download size={16} /> Install app
+            </button>
+          )}
           <button className="h-btn" onClick={() => window.open(`/display?room=${room.code}`, 'showdown-display', 'popup,width=1280,height=720')} title="Open the audience display in a new window (drag it to the projector)">
             <ExternalLink size={16} /> Open display
           </button>

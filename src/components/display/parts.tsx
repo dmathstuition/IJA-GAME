@@ -6,6 +6,7 @@ import { fmtClock, useNow } from '@/lib/hooks';
 import { remainingMs } from '@/lib/engine';
 import { themeVars } from '@/lib/theme';
 import type { ThemeId, Timer } from '@/lib/types';
+import { MathText } from '../MathText';
 
 // ── host clock ───────────────────────────────────────────────────────────────
 /** Offset (ms) to add to Date.now() to get the host's clock. */
@@ -172,7 +173,7 @@ export function AutoFit({ text, max, min = 28, style, className }: { text: strin
   }, [text, max, min]);
   return (
     <div ref={ref} className={className} style={{ ...style, fontSize: size, overflow: 'hidden' }}>
-      {text}
+      <MathText text={text} />
     </div>
   );
 }

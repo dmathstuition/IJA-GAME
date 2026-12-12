@@ -1,5 +1,6 @@
 'use client';
 
+import { MathText } from '../MathText';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
@@ -181,7 +182,9 @@ export default function BuzzApp() {
           {CHOICES.filter((c) => pad.options?.[c]).map((c) => (
             <motion.button key={c} whileTap={canAnswer ? { scale: 0.95 } : undefined} disabled={!canAnswer} className={myChoice === c ? 'on' : ''} onClick={() => doAnswer(c)}>
               <b>{c}</b>
-              <span>{pad.options![c]}</span>
+              <span>
+                <MathText text={pad.options![c]!} />
+              </span>
               {myChoice === c && <Check size={22} />}
             </motion.button>
           ))}

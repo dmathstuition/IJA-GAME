@@ -1,4 +1,4 @@
-import type { CamState, Competition, Live, Question, Round, RoundType, ShowSettings, Team } from './types';
+import type { CamState, Competition, Live, Question, Round, RoundType, ShowSettings, ShowStats, Team } from './types';
 import { TEAM_COLORS } from './theme';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -54,13 +54,22 @@ export const DEFAULT_SETTINGS: ShowSettings = {
   bonusFlash: true,
   fireworks: true,
   fullNames: true,
+  musicVolume: 0.6,
+  slideSecs: 8,
 };
 
+export const emptyStats = (): ShowStats => ({ roundPts: {}, right: {}, tries: {}, buzzWins: {}, fastest: null, bonusWins: {}, rapidBest: null });
+
 /** Fill in fields added after a competition was saved (older backups / storage). */
-export function normalizeCompetition(c: Competition): Competition {
+export function normalizeCompetition(input: Competition): Competition {
+  // Backups embed their media files under `_media`; those go to the media store, never into the setup.
+  const { _media, ...c } = input as Competition & { _media?: unknown };
+  void _media;
   return {
     ...c,
     settings: { ...DEFAULT_SETTINGS, ...(c.settings ?? {}) },
+    music: c.music ?? {},
+    slides: c.slides ?? [],
     rounds: (c.rounds ?? []).map((r) => ({
       ...newRound(r.type),
       ...r,
@@ -133,6 +142,8 @@ export function sampleCompetition(): Competition {
     teams,
     rounds: [mcq, buzzer, rapid, theory],
     settings: { ...DEFAULT_SETTINGS },
+    music: {},
+    slides: [],
   };
 }
 
@@ -165,5 +176,11 @@ export function freshLive(comp: Competition): Live {
     bonusFrom: null,
     passes: 0,
     cam: { ...DEFAULT_CAM },
+    openedAt: null,
+    introTeam: null,
+    countdownEndsAt: null,
+    countdownLabel: 'The show starts in',
+    music: true,
+    stats: emptyStats(),
   };
 }

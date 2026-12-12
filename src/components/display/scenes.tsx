@@ -15,8 +15,8 @@ export const ease = [0.16, 1, 0.3, 1] as const;
 const ROUND_ICON: Record<RoundType, typeof Zap> = { buzzer: Zap, mcq: ListChecks, rapid: Flame, theory: BookOpen };
 
 export const teamById = (comp: Competition, id: string | null | undefined) => comp.teams.find((t) => t.id === id);
-const ranked = (comp: Competition, live: Live) => [...comp.teams].sort((a, b) => (live.scores[b.id] ?? 0) - (live.scores[a.id] ?? 0));
-const sponsors = (comp: Competition) =>
+export const ranked = (comp: Competition, live: Live) => [...comp.teams].sort((a, b) => (live.scores[b.id] ?? 0) - (live.scores[a.id] ?? 0));
+export const sponsors = (comp: Competition) =>
   comp.sponsors
     .split(',')
     .map((s) => s.trim())
@@ -26,7 +26,7 @@ export function TeamEmblem({ team, size }: { team: Team; size: number }) {
   return <Emblem color={team.color} logo={team.logo} text={team.short} size={size} />;
 }
 
-function CompEmblem({ comp, size }: { comp: Competition; size: number }) {
+export function CompEmblem({ comp, size }: { comp: Competition; size: number }) {
   if (comp.logo) return <Emblem color="var(--accent)" logo={comp.logo} text="" size={size} />;
   return (
     <div style={{ filter: `drop-shadow(0 0 ${size / 6}px var(--accent))` }}>
@@ -37,7 +37,7 @@ function CompEmblem({ comp, size }: { comp: Competition; size: number }) {
   );
 }
 
-function Marquee({ items, label }: { items: string[]; label: string }) {
+export function Marquee({ items, label }: { items: string[]; label: string }) {
   if (!items.length) return null;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 24, width: '100%' }}>

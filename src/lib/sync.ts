@@ -13,13 +13,15 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from '@supaba
 import type { Choice, Competition, Live, PadState } from './types';
 import { currentQuestion, currentRound } from './engine';
 
-export type HostMsg = { t: 'config'; cfg: Competition; now: number } | { t: 'live'; live: Live; now: number };
+export type MediaMsg = { t: 'media'; id: string; mime: string; i: number; n: number; data: string; now: number };
+export type HostMsg = { t: 'config'; cfg: Competition; now: number } | { t: 'live'; live: Live; now: number } | MediaMsg;
 export type PadMsg = { t: 'pad'; pad: PadState; now: number };
 export type ClientMsg =
   | { t: 'hello'; who: 'display' | 'pad' }
   | { t: 'buzz'; teamId: string }
   | { t: 'answer'; teamId: string; choice: Choice }
-  | { t: 'key'; key: string };
+  | { t: 'key'; key: string }
+  | { t: 'media?'; id: string };
 type AnyMsg = HostMsg | PadMsg | ClientMsg;
 
 export type LinkStatus = 'offline-only' | 'connecting' | 'online' | 'error';
@@ -59,7 +61,7 @@ class Topic {
   }
   send(m: AnyMsg) {
     // Keep only the newest message of each type while connecting.
-    if (!this.ready) return void this.pending.set(m.t, m);
+    if (!this.ready) return void this.pending.set(m.t === 'media' ? `media:${m.id}:${m.i}` : m.t, m);
     this.ch.send({ type: 'broadcast', event: 'm', payload: m });
   }
   close() {
@@ -83,7 +85,7 @@ export class HostLink {
         else if (this.last.pad) this.pub?.send(this.last.pad), this.bc?.postMessage(this.last.pad);
         return;
       }
-      if (m.t === 'buzz' || m.t === 'answer' || m.t === 'key') onClient(m);
+      if (m.t === 'buzz' || m.t === 'answer' || m.t === 'key' || m.t === 'media?') onClient(m);
     };
     if (typeof BroadcastChannel !== 'undefined') {
       this.bc = new BroadcastChannel(localName(room.code));
@@ -115,6 +117,11 @@ export class HostLink {
     this.bc?.postMessage(this.last.live);
     this.secret?.send(this.last.live);
   }
+  /** Media chunks go only to displays (local + secret topic), never to phones. */
+  sendMedia(m: MediaMsg) {
+    this.bc?.postMessage(m);
+    this.secret?.send(m);
+  }
   publishPad(pad: PadState) {
     this.last.pad = { t: 'pad', pad, now: Date.now() };
     this.bc?.postMessage(this.last.pad);
@@ -138,7 +145,7 @@ export class ViewerLink {
     onStatus: (s: LinkStatus) => void,
   ) {
     const handle = (m: AnyMsg) => {
-      if (m.t === 'config' || m.t === 'live' || m.t === 'pad') onHost(m);
+      if (m.t === 'config' || m.t === 'live' || m.t === 'pad' || m.t === 'media') onHost(m);
     };
     if (typeof BroadcastChannel !== 'undefined') {
       this.bc = new BroadcastChannel(localName(opts.room));

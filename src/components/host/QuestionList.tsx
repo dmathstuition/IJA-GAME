@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, FileUp, ImagePlus, ListPlus, Plus, Trash2, Upload, 
 import { uid } from '@/lib/defaults';
 import { compressImage, parseQuestionImport } from '@/lib/storage';
 import { CHOICES, type BankQuestion, type Question } from '@/lib/types';
+import { hasMath, MathText } from '../MathText';
 
 export const move = <T,>(arr: T[], i: number, d: number) => {
   const j = i + d;
@@ -52,6 +53,63 @@ export function ImagePick({ value, onChange, size = 320, label }: { value?: stri
 
 type Q = Question & Partial<Pick<BankQuestion, 'usedAt'>>;
 
+// ── maths toolbar: inserts into whichever question field was focused last ──
+const MATH_KEYS: { label: string; insert: string; caret?: number; title: string }[] = [
+  { label: 'x²', insert: '^2', title: 'Squared (type ^ then the power)' },
+  { label: 'xⁿ', insert: '^{}', caret: 2, title: 'Power, e.g. x^{n+1}' },
+  { label: 'x₂', insert: '_2', title: 'Subscript, e.g. H_2O' },
+  { label: '√', insert: 'sqrt()', caret: 5, title: 'Square root, e.g. sqrt(16)' },
+  { label: '½', insert: 'frac{}{}', caret: 5, title: 'Fraction, e.g. frac{3}{4}' },
+  { label: 'π', insert: 'π', title: 'Pi' },
+  { label: '×', insert: '×', title: 'Times' },
+  { label: '÷', insert: '÷', title: 'Divide' },
+  { label: '±', insert: '±', title: 'Plus or minus' },
+  { label: '≤', insert: '≤', title: 'Less than or equal' },
+  { label: '≥', insert: '≥', title: 'Greater than or equal' },
+  { label: '≠', insert: '≠', title: 'Not equal' },
+  { label: '≈', insert: '≈', title: 'Approximately' },
+  { label: '°', insert: '°', title: 'Degrees' },
+  { label: 'θ', insert: 'θ', title: 'Theta' },
+  { label: '∞', insert: '∞', title: 'Infinity' },
+];
+
+function insertAtCaret(el: HTMLInputElement | HTMLTextAreaElement, text: string, caret = text.length) {
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const value = el.value.slice(0, start) + text + el.value.slice(end);
+  // Use the native setter so React's onChange sees the edit.
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  const pos = start + caret;
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(pos, pos);
+  });
+}
+
+function MathBar({ target }: { target: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null> }) {
+  return (
+    <div className="s-mathbar" title="Click a field first, then a symbol">
+      <span className="h-muted">Maths:</span>
+      {MATH_KEYS.map((k) => (
+        <button
+          key={k.label}
+          type="button"
+          title={k.title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const el = target.current;
+            if (el && document.contains(el)) insertAtCaret(el, k.insert, k.caret);
+          }}
+        >
+          {k.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Editable list of questions. `mcq` forces A–D options with a letter answer;
  * otherwise options are optional per question (handy in banks, so a question
@@ -77,6 +135,7 @@ export function QuestionList<T extends Q>({
   const [importing, setImporting] = useState(false);
   const [paste, setPaste] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const lastField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const setQ = (id: string, patch: Partial<Question>) => onChange((qs) => qs.map((q) => (q.id === id ? { ...q, ...patch } : q)));
   const num = (v: string) => Math.max(0, Number(v) || 0);
 
@@ -92,7 +151,14 @@ export function QuestionList<T extends Q>({
 
   return (
     <>
-      <div className="s-qs">
+      {questions.length > 0 && <MathBar target={lastField} />}
+      <div
+        className="s-qs"
+        onFocus={(e) => {
+          const el = e.target as HTMLElement;
+          if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text')) lastField.current = el;
+        }}
+      >
         {questions.map((q, qi) => {
           const hasOpts = mcq || !!q.options;
           return (
@@ -100,6 +166,11 @@ export function QuestionList<T extends Q>({
               <span className="h-num">{qi + 1}</span>
               <div className="h-grow h-stack">
                 <textarea className="h-input" rows={2} value={q.text} placeholder="Question text" onChange={(e) => setQ(q.id, { text: e.target.value })} />
+                {hasMath(q.text) && (
+                  <div className="s-mathprev">
+                    <MathText text={q.text} />
+                  </div>
+                )}
                 {hasOpts && (
                   <div className="s-opts">
                     {CHOICES.map((c) => (
