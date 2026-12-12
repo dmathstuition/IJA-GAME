@@ -1,118 +1,65 @@
-# Qizora
+# Showdown — live quiz competition engine
 
-Multi-school SaaS for running live quiz competitions — the migration of the
-Infant Jesus Academy STEAM game into a product any school can sign up for,
-brand as its own, and pay for.
+Free, broadcast-style quiz competitions for schools: buzzer, multiple-choice, rapid-fire and theory rounds. It comes with a cinematic audience display, a host console and phone buzzers. There are no accounts and no database.
 
-**Stack:** Next.js 15 (App Router) · TypeScript · Supabase (Postgres · Auth ·
-Realtime) · Stripe · Tailwind · Vercel.
+| Page       | What it is                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `/`        | Landing page                                                                                    |
+| `/host`    | Host console. **Setup** (branding, schools, rounds, questions, backup) and **Live control**     |
+| `/display` | Audience display: a fixed 1920×1080 stage scaled to any projector, with animation and sound     |
+| `/buzz`    | Team buzzer for phones: room code → pick school → BUZZ / A–D                                    |
 
-> 📐 **Architecture blueprint:** the full plan, tenancy decision, data model,
-> theming and phased roadmap live in the published blueprint shared alongside
-> this branch.
+## Running an event
 
----
+1. Open `/host` on the laptop. Under **Setup**, enter your title, logo, theme, schools (with logos and colours) and rounds. Add questions by typing them, by pasting CSV (`question, answer, A, B, C, D`) or JSON, or by loading the old IJA game JSON.
+2. Click **Export backup** and keep the file safe.
+3. Connect the projector and click **Open display**. Drag the window to the projector and click it once: that turns on sound and full-screen.
+4. Run the show:
+   - **Space** does the next obvious step (show question → open buzzers / start answering → lock → reveal → next).
+   - **C** / **X** mark an answer correct / wrong.
+   - **R** reveals the answer.
+   - **← / →** move between questions.
+   - **Ctrl+Z** undoes the last action.
+   - School keys (1, 2, 3… by default) are keyboard buzzers. They work in the host window and in the display window.
 
-## Where things are
+### Round types
 
-```
-middleware.ts                  Tenant resolution from {slug}.qizora.com
-supabase/
-  migrations/0001_init.sql     Schema + Row-Level Security (the isolation model)
-  seed.sql                     Demo school for local dev
-src/
-  app/
-    page.tsx                   Marketing landing (themed port of the portal)
-    dashboard/                 Organiser admin (questions, branding, billing)
-    api/stripe/webhook/        Keeps subscription_status in sync
-  lib/
-    types.ts                   Shared quiz domain types (Question, Session, …)
-    themes.ts                  Per-school theme registry (palette + animation)
-    stripe.ts                  Server Stripe client
-    supabase/{client,server}   SSR-safe Supabase clients
-  components/ThemeProvider.tsx Paints a school's palette as CSS variables
-legacy/                        Original Firebase HTML, kept for the port
-```
+- **Buzzer**: the first school to buzz answers within 10 seconds. A wrong answer costs the penalty, locks that school out and re-opens the buzzers for everyone else.
+- **Multiple choice**: every school locks in A–D, from a phone or by the host tapping for them. On reveal, the correct option lights up, shows who picked what, and scores automatically.
+- **Rapid fire**: one school sits in the hot seat against the clock. Questions come from a shared pool, and each turn continues where the last one stopped.
+- **Theory / on-stage**: either *directed* (one school per question; a wrong answer passes over as a bonus) or *all schools* (each school is marked out of the maximum).
 
-## The multi-tenancy model (important)
+## Offline and online
 
-Every table carries `org_id`, and **Row-Level Security** enforces that a school
-can only ever read or write its own rows — in the database, not in app code.
-This is what "each school has their own data" means here: strong isolation on a
-single, cheap-to-operate Postgres. See `supabase/migrations/0001_init.sql`.
+- **Offline (one laptop)**: the host and display windows talk over `BroadcastChannel`. No internet is needed. Everything is saved in the browser's `localStorage`.
+- **Online (phones and other screens)**: set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Only Supabase **Realtime broadcast** is used: there are no tables and no auth.
+  - Phones join the public room topic and only ever receive a sanitised state, never the answers.
+  - **Remote display** links carry a secret key and get the full show. Keep them private.
+  - Anyone with the room code can open the buzzer page and pick any school, so share the code only with the contestants.
+  - Keep pictures small: the whole setup, images included, is re-sent to remote displays whenever it changes.
 
-## Live Supabase project
+The host console is the single source of truth. Every change bumps a revision number, and viewers apply the newest one. Timers are sent as absolute end times and corrected for clock skew.
 
-A project is already provisioned (free tier) and the migrations in
-`supabase/migrations/` are applied to it:
-
- 
-
-### Two settings before a full live run
-
-1. **Auth → enable "Anonymous sign-ins."** Players join anonymously; the RLS
-   write policies key off `auth.uid()`.
-2. **Network egress.** If you run inside a restricted environment, add
-   to the allowlist — otherwise every query
-   fails with _"Host not in allowlist"_ and pages 404. Running on your own
-   machine or Vercel has no such restriction.
-
-## Running locally
+## Develop
 
 ```bash
-npm install                          # done in this branch
-# .env.local already points at the live project
-
-npm run dev                          # http://localhost:3000
+npm install
+npm run dev        # http://localhost:3000
+npm run typecheck
+npm run build
 ```
 
-Flow: `/signup` → `/onboarding` (creates your school) → `/dashboard`
-→ **Start a Standard game** → open `/display/CODE` on a projector and
-`/play/CODE` on phones.
+Built with Next.js 15 (App Router), React 19, `motion` for animation, `lucide-react` for icons, and WebAudio for synthesised sound effects (no audio files).
 
-> **Verified:** `tsc --noEmit` clean, `next build` green (11 routes), schema +
-> RLS applied and checked at the DB level (anon can read a live session; the
-> `org_public` view exposes branding without leaking Stripe columns). Full
-> in-container live play was blocked only by the egress allowlist above.
+## Code map
 
-## Roadmap
-
-| Phase | Scope                                                    | State       |
-| ----- | -------------------------------------------------------- | ----------- |
-| P0    | Foundation: schema + RLS, theming, tenant middleware     | ✅ done      |
-| P1    | Auth, onboarding, subscription gate, dashboard            | ✅ done      |
-| P1b   | Stripe billing: pricing, checkout, portal, webhook, gate  | ✅ done (needs keys) |
-| P2    | Question banks (JSON import, sections, export)            | ✅ done      |
-| P3    | Standard mode live on Supabase Realtime                  | ✅ host · play · display |
-| P4    | Team · Speed · Oral modes                                | —           |
-| P5    | Branding UI, exports, champion screen, polish            | —           |
-
-### Billing (Stripe) setup
-
-Code is complete; it needs a Stripe account wired up:
-
-1. Create two recurring **prices** (Starter, School) in Stripe → set
-   `STRIPE_PRICE_STARTER` / `STRIPE_PRICE_SCHOOL`.
-2. Set `STRIPE_SECRET_KEY` and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
-3. Add a webhook endpoint → `/api/stripe/webhook` (events:
-   `checkout.session.completed`, `customer.subscription.*`) → set
-   `STRIPE_WEBHOOK_SECRET`. The webhook writes with the **service-role** key,
-   so set `SUPABASE_SERVICE_ROLE_KEY` too.
-
-Flow: `/pricing` → Checkout → webhook flips `subscription_status` to `active`
-→ middleware unlocks `/host`. The Customer Portal (`/dashboard/billing` →
-Manage) handles upgrades, cards and cancellations.
-
-P4 (Team · Speed · Oral modes) and P5 (branding UI, exports, champion) are next.
-
-### Question banks (P2)
-
-`/dashboard/questions` — create reusable sets, each with named sections.
-Add questions one at a time or import JSON (file or paste) in the original
-game's format; export any set back to JSON. **Start game** on a set launches a
-live Standard session bound to it, and the host launches its questions instead
-of the built-in samples (samples remain the fallback when no set is chosen).
-
-## Credits
-
-Built on the original game by **D-Maths Ed-Tech Hub** for Infant Jesus Academy.
+```
+src/lib/types.ts         domain model (Competition, Live, PadState)
+src/lib/engine.ts        pure state transitions for every round type
+src/lib/sync.ts          BroadcastChannel + Supabase Realtime transport
+src/lib/storage.ts       localStorage, backup, CSV/JSON question import, image compression
+src/lib/sound.ts         synthesised SFX
+src/components/display/  the broadcast graphics (scenes, lower third, effects)
+src/components/host/     host console (live control + setup)
+src/components/buzz/     phone buzzer
+```

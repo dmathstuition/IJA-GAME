@@ -1,114 +1,150 @@
-// ============================================================================
-//  Shared domain types — the shape of a quiz, ported from the Firebase game.
-//  Kept framework-agnostic so host / play / display / dashboard all import it.
-// ============================================================================
+// ─────────────────────────────────────────────────────────────────────────────
+//  Showdown domain model.
+//  `Competition` is the organiser's setup (saved locally, exported as JSON).
+//  `Live` is the running show — owned by the host console and mirrored to every
+//  display / buzzer pad. Everything is plain JSON so it can be broadcast as-is.
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type Choice = 'A' | 'B' | 'C' | 'D';
+export const CHOICES: Choice[] = ['A', 'B', 'C', 'D'];
 
-export type GameMode = 'standard' | 'team' | 'speed' | 'oral';
+export type RoundType = 'buzzer' | 'mcq' | 'rapid' | 'theory';
 
-export type GameState =
-  | 'lobby'
-  | 'section_intro'
-  | 'question_active'
-  | 'time_up'
-  | 'reveal'
-  | 'leaderboard'
-  | 'section_leaderboard'
-  | 'ended';
+export type ThemeId = 'royal' | 'neon' | 'emerald' | 'crimson';
 
 export interface Question {
+  id: string;
   text: string;
-  options: Record<Choice, string>;
-  answer: Choice;
-  timeLimit: number; // seconds
-  // Oral "theory" questions have no A–D options: the learner answers aloud and
-  // the host judges it. `kind` defaults to 'mcq' when omitted; `solution` holds
-  // the model answer shown on reveal.
-  kind?: 'mcq' | 'theory';
-  solution?: string;
+  /** Optional illustration (compressed data URL). */
+  image?: string;
+  /** Multiple-choice options. Required for MCQ rounds, optional elsewhere. */
+  options?: Partial<Record<Choice, string>>;
+  /** For MCQ: the correct letter. Otherwise: the model answer shown on reveal. */
+  answer: string;
+  /** Overrides the round's points for this question. */
+  points?: number;
+  /** Overrides the round's timer (seconds) for this question. */
+  time?: number;
 }
 
-/** A question as it sits live on the session (with server clock anchor). */
-export interface ActiveQuestion extends Question {
-  qIndex: number;
-  startTime: number; // server ms — clients compute remaining from this
-}
-
-export interface Section {
-  name: string;
+export interface Round {
+  id: string;
+  type: RoundType;
+  title: string;
+  /** Points per correct answer (theory: maximum marks). */
+  points: number;
+  /** Points deducted for a wrong buzz (buzzer round). */
+  penalty: number;
+  /** Seconds: buzz/answer window (buzzer), answer time (mcq), turn length (rapid), thinking time (theory). */
+  time: number;
+  /** Theory: marks for a bonus (passed-over) answer. */
+  bonus: number;
+  /** Theory: 'directed' = one team per question with pass-over bonus; 'all' = every team is marked. */
+  theoryMode: 'directed' | 'all';
   questions: Question[];
 }
 
-export interface QuestionSet {
-  id: string;
-  orgId: string;
-  name: string;
-  sections: Section[];
-}
-
-// ── Team battle ─────────────────────────────────────────────────────────────
 export interface Team {
-  name: string;
-  score: number;
-}
-
-export interface TeamModeState {
-  teams: [Team, Team];
-  bank: Question[];
-  used: number[];
-  activeTeam: 0 | 1;
-  isBonus: boolean;
-  lock: { playerId: string; choice: Choice } | null;
-}
-
-// ── Speed battle ────────────────────────────────────────────────────────────
-export interface SpeedModeState {
-  bank: Question[];
-  runnerId: string | null;
-}
-
-// ── Oral round ──────────────────────────────────────────────────────────────
-export interface OralGroup {
-  name: string;
-  score: number;
-}
-export interface OralModeState {
-  bank: Question[];
-  groups: OralGroup[]; // 2–6 groups compete quiz-bowl style (no devices)
-  used: number[];
-  passCount?: number;
-  lastResult: unknown;
-}
-
-// ── Players ─────────────────────────────────────────────────────────────────
-export interface Player {
   id: string;
-  sessionId: string;
   name: string;
-  score: number;
-  answered: boolean;
-  lastAnswer: Choice | null;
-  lastCorrect: boolean | null;
-  sectionScores: Record<number, number>;
-  team: number; // 0 | 1 | -1
-  spState: 'waiting' | 'running' | 'done';
+  /** Three/four-letter broadcast code, e.g. "IJA". */
+  short: string;
+  color: string;
+  logo?: string;
+  members?: string;
+  /** Keyboard key that buzzes this team in offline mode. */
+  key: string;
 }
 
-// ── Session ─────────────────────────────────────────────────────────────────
-export interface GameSession {
+export interface Competition {
+  title: string;
+  subtitle: string;
+  organizer: string;
+  /** Comma-separated sponsor names for the marquee. */
+  sponsors: string;
+  logo?: string;
+  theme: ThemeId;
+  teams: Team[];
+  rounds: Round[];
+}
+
+export type Scene = 'welcome' | 'teams' | 'round' | 'question' | 'scores' | 'champion' | 'break' | 'hold';
+
+/** Question lifecycle. Not every round type uses every phase. */
+export type Phase =
+  | 'idle' // question loaded, not shown yet
+  | 'reading' // question on screen, nothing armed
+  | 'open' // buzzers armed / answers being taken / rapid clock running
+  | 'buzzed' // buzzer: a team holds the floor
+  | 'locked' // mcq: answers closed, awaiting reveal
+  | 'revealed'; // answer shown, points settled
+
+export interface Timer {
+  /** Total length of this timer in ms (for drawing the ring). */
+  total: number;
+  /** Absolute end time (host clock) while running. */
+  endsAt: number | null;
+  /** Remaining ms while paused. */
+  paused: number | null;
+}
+
+export interface Award {
   id: string;
-  orgId: string;
-  joinCode: string;
-  mode: GameMode;
-  state: GameState;
-  questionSetId: string | null;
-  currentSection: number;
-  currentQIndex: number;
-  currentQuestion: ActiveQuestion | null;
-  activeTeam: number;
+  teamId: string;
+  delta: number;
+  at: number;
+}
+
+export interface Live {
+  rev: number;
+  scene: Scene;
+  roundIdx: number;
+  qIdx: number;
+  phase: Phase;
+  timer: Timer | null;
+  scores: Record<string, number>;
+
+  // ── buzzer ──
+  buzzOrder: string[]; // teams in the order they buzzed this question
+  buzzedTeam: string | null; // team currently answering
+  lockedOut: string[]; // teams that already answered wrongly
+
+  // ── mcq ──
+  answers: Record<string, { choice: Choice; at: number }>;
+  correctTeams: string[]; // settled on reveal (mcq / theory-all)
+
+  // ── theory ──
+  directedTo: string | null;
   isBonus: boolean;
-  modeState: TeamModeState | SpeedModeState | OralModeState | Record<string, never>;
-  broadcast: { text: string; ts: number } | null;
-  sessionToken: string;
+  marks: Record<string, number>; // marks given this question
+
+  // ── rapid fire ──
+  rapid: { teamId: string; correct: number; wrong: number; running: boolean } | null;
+  rapidCursor: Record<string, number>; // round id → next question index
+
+  // ── presentation ──
+  ticker: string;
+  breakLabel: string;
+  breakEndsAt: number | null;
+  muted: boolean;
+  awards: Award[]; // recent score changes (for +points animations)
+  /** Increments on each buzz so displays can replay the buzz flash. */
+  buzzSeq: number;
+}
+
+/** What phones receive — never contains answers. */
+export interface PadState {
+  rev: number;
+  title: string;
+  teams: Pick<Team, 'id' | 'name' | 'short' | 'color'>[];
+  roundType: RoundType | null;
+  phase: Phase;
+  scene: Scene;
+  qNumber: number;
+  options: Partial<Record<Choice, string>> | null;
+  buzzedTeam: string | null;
+  lockedOut: string[];
+  answered: string[];
+  directedTo: string | null;
+  scores: Record<string, number>;
 }
