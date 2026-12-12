@@ -1,0 +1,643 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Check, ChevronLeft, Coffee, Crown, Eye, EyeOff, Flame, Hand, Home, Lock, Pause, Play, Plus, Trophy, Users, X, Zap } from 'lucide-react';
+import {
+  addTime,
+  adjustScore,
+  awardDirected,
+  buzz,
+  currentQuestion,
+  currentRound,
+  judgeBuzz,
+  loadQuestion,
+  lockAnswers,
+  openBuzzers,
+  passBonus,
+  pauseTimer,
+  pointsFor,
+  rapidEnd,
+  rapidMark,
+  rapidSetTeam,
+  rapidStart,
+  remainingMs,
+  resetScores,
+  resumeTimer,
+  reveal,
+  revealMcq,
+  selectRound,
+  setAnswer,
+  setDirected,
+  setMarks,
+  setScene,
+  setScore,
+  setTicker,
+  showQuestion,
+  startAnswering,
+  startBreak,
+  startThinking,
+} from '@/lib/engine';
+import { ROUND_LABEL } from '@/lib/defaults';
+import { fmtClock, useNow } from '@/lib/hooks';
+import { CHOICES, type Competition, type Live, type Round, type Scene } from '@/lib/types';
+import { DisplayView } from '../display/DisplayView';
+import type { Apply } from './HostApp';
+
+type Props = { comp: Competition; live: Live; apply: Apply; undo: () => void; resetShow: () => void; onTeamKey: (k: string) => boolean };
+type Action = { label: string; run: (l: Live, now: number) => Live };
+
+const SCENE_BTNS: { scene: Scene; label: string; icon: typeof Home }[] = [
+  { scene: 'welcome', label: 'Welcome', icon: Home },
+  { scene: 'teams', label: 'Teams', icon: Users },
+  { scene: 'round', label: 'Round intro', icon: Zap },
+  { scene: 'question', label: 'Question', icon: Hand },
+  { scene: 'scores', label: 'Leaderboard', icon: Trophy },
+  { scene: 'champion', label: 'Champion', icon: Crown },
+  { scene: 'hold', label: 'Hold', icon: Pause },
+];
+
+const PHASE_LABEL: Record<Live['phase'], string> = {
+  idle: 'Teaser (hidden)',
+  reading: 'On screen',
+  open: 'Open / running',
+  buzzed: 'Team answering',
+  locked: 'Answers locked',
+  revealed: 'Answer revealed',
+};
+
+/** What the big button (and Space) does right now. */
+function primaryAction(comp: Competition, live: Live): Action | null {
+  const r = currentRound(comp, live);
+  if (!r) return null;
+  if (r.type === 'rapid') {
+    if (!live.rapid) return null;
+    if (live.scene !== 'question') return { label: 'Show hot seat', run: (l) => setScene(l, 'question') };
+    if (live.rapid.running) return { label: 'Correct ✓', run: (l, n) => rapidMark(comp, l, true, n) };
+    if (live.phase !== 'revealed') return { label: 'Start the clock', run: (l, n) => rapidStart(comp, l, n) };
+    return null;
+  }
+  if (!r.questions.length) return null;
+  if (live.scene !== 'question') return { label: 'Go to question', run: (l) => setScene(l, 'question') };
+  const last = live.qIdx >= r.questions.length - 1;
+  const next: Action = last ? { label: 'Show leaderboard', run: (l) => setScene(l, 'scores') } : { label: 'Next question', run: (l) => loadQuestion(comp, l, l.qIdx + 1) };
+  if (live.phase === 'idle') return { label: 'Reveal question', run: (l) => showQuestion(l) };
+  if (live.phase === 'revealed') return next;
+  switch (r.type) {
+    case 'buzzer':
+      if (live.phase === 'reading') return { label: 'Open buzzers', run: (l, n) => openBuzzers(comp, l, n) };
+      if (live.phase === 'open') return { label: 'Reveal answer', run: (l) => reveal(l) };
+      return null;
+    case 'mcq':
+      if (live.phase === 'reading') return { label: 'Start answering', run: (l, n) => startAnswering(comp, l, n) };
+      if (live.phase === 'open') return { label: 'Lock answers', run: (l) => lockAnswers(l) };
+      if (live.phase === 'locked') return { label: 'Reveal answer', run: (l, n) => revealMcq(comp, l, n) };
+      return null;
+    case 'theory':
+      if (live.phase === 'reading') return { label: live.isBonus ? 'Start bonus time' : 'Start thinking time', run: (l, n) => startThinking(comp, l, n) };
+      if (r.theoryMode === 'all') return { label: 'Reveal answer', run: (l) => reveal(l) };
+      return null;
+  }
+}
+
+/** C / X keys. */
+function judge(comp: Competition, live: Live, correct: boolean): Action | null {
+  const r = currentRound(comp, live);
+  if (!r) return null;
+  if (r.type === 'buzzer' && live.phase === 'buzzed') return { label: '', run: (l, n) => judgeBuzz(comp, l, correct, n) };
+  if (r.type === 'rapid' && live.rapid?.running) return { label: '', run: (l, n) => rapidMark(comp, l, correct, n) };
+  if (r.type === 'theory' && r.theoryMode === 'directed' && live.directedTo && (live.phase === 'reading' || live.phase === 'open')) {
+    if (correct) return { label: '', run: (l, n) => awardDirected(comp, l, l.isBonus ? r.bonus : pointsFor(r, currentQuestion(comp, l)), n) };
+    return live.isBonus ? { label: '', run: (l) => reveal(l) } : { label: '', run: (l) => passBonus(comp, l) };
+  }
+  return null;
+}
+
+export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey }: Props) {
+  const round = currentRound(comp, live);
+  const q = currentQuestion(comp, live);
+  const primary = primaryAction(comp, live);
+  const [preview, setPreview] = useState(true);
+
+  useEffect(() => {
+    try {
+      setPreview(localStorage.getItem('showdown.preview') !== '0');
+    } catch {}
+  }, []);
+  const togglePreview = () => {
+    setPreview((p) => {
+      try {
+        localStorage.setItem('showdown.preview', p ? '0' : '1');
+      } catch {}
+      return !p;
+    });
+  };
+
+  // ── keyboard ──
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() === 'z') e.preventDefault(), undo();
+        return;
+      }
+      if (e.altKey || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k.length === 1 && onTeamKey(k)) return void e.preventDefault();
+      let a: Action | null = null;
+      if (k === ' ' || k === 'enter') a = primary;
+      else if (k === 'c') a = judge(comp, live, true);
+      else if (k === 'x') a = judge(comp, live, false);
+      else if ((k === 'arrowright' || k === 'n') && round && round.type !== 'rapid') a = { label: '', run: (l) => loadQuestion(comp, l, l.qIdx + 1) };
+      else if ((k === 'arrowleft' || k === 'p') && round && round.type !== 'rapid') a = { label: '', run: (l) => loadQuestion(comp, l, l.qIdx - 1) };
+      else if (k === 'r' && live.phase !== 'revealed') a = { label: '', run: (l, n) => (round?.type === 'mcq' ? revealMcq(comp, l, n) : round?.type === 'rapid' ? l : reveal(l)) };
+      if (a) {
+        e.preventDefault();
+        apply(a.run);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [comp, live, round, primary, apply, undo, onTeamKey]);
+
+  return (
+    <div className="h-live">
+      {/* ─────────── left: scenes, rounds, questions ─────────── */}
+      <aside className="h-col">
+        <section className="h-card">
+          <h3>Screen</h3>
+          <div className="h-scenes">
+            {SCENE_BTNS.map(({ scene, label, icon: Icon }) => (
+              <button key={scene} className={live.scene === scene ? 'on' : ''} onClick={() => apply((l) => setScene(l, scene))}>
+                <Icon size={16} /> {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="h-card">
+          <h3>Rounds</h3>
+          <div className="h-list">
+            {comp.rounds.map((r, i) => (
+              <button key={r.id} className={`h-round${i === live.roundIdx ? ' on' : ''}`} onClick={() => apply((l) => setScene(selectRound(comp, l, i), 'round'))}>
+                <span className="h-num">{i + 1}</span>
+                <span className="h-grow">
+                  <b>{r.title}</b>
+                  <small>
+                    {ROUND_LABEL[r.type]} · {r.questions.length} Q
+                  </small>
+                </span>
+              </button>
+            ))}
+            {!comp.rounds.length && <p className="h-muted">Add rounds in Setup.</p>}
+          </div>
+        </section>
+
+        {round && round.type !== 'rapid' && (
+          <section className="h-card">
+            <h3>Questions</h3>
+            <div className="h-qgrid">
+              {round.questions.map((qq, i) => (
+                <button key={qq.id} className={i === live.qIdx ? 'on' : ''} title={qq.text} onClick={() => apply((l) => setScene(loadQuestion(comp, l, i), 'question'))}>
+                  {i + 1}
+                </button>
+              ))}
+            </div>
+            {!round.questions.length && <p className="h-muted">This round has no questions yet.</p>}
+          </section>
+        )}
+        {round?.type === 'rapid' && (
+          <section className="h-card">
+            <h3>Rapid-fire pool</h3>
+            <p className="h-muted">
+              Next question: {Math.min((live.rapidCursor[round.id] ?? 0) + 1, round.questions.length)} of {round.questions.length}. Each turn continues where the last one stopped.
+            </p>
+            <button className="h-btn ghost sm" onClick={() => apply((l) => ({ ...l, rev: l.rev + 1, qIdx: 0, rapidCursor: { ...l.rapidCursor, [round.id]: 0 } }))}>
+              Restart pool from Q1
+            </button>
+          </section>
+        )}
+      </aside>
+
+      {/* ─────────── centre: the question and its controls ─────────── */}
+      <main className="h-col h-main">
+        {round ? (
+          <>
+            <div className="h-qhead">
+              <div>
+                <div className="h-kicker">
+                  Round {live.roundIdx + 1} · {ROUND_LABEL[round.type]}
+                </div>
+                <h2>{round.title}</h2>
+              </div>
+              <div className="h-chips">
+                {round.type !== 'rapid' && round.questions.length > 0 && (
+                  <span className="h-chip">
+                    Q{live.qIdx + 1}/{round.questions.length}
+                  </span>
+                )}
+                <span className={`h-chip phase-${live.phase}`}>{PHASE_LABEL[live.phase]}</span>
+                <span className="h-chip dim">Screen: {live.scene}</span>
+              </div>
+            </div>
+
+            {q && (round.type !== 'rapid' || live.rapid) && (
+              <div className="h-qcard">
+                {q.image && <img src={q.image} alt="" />}
+                <div className="h-grow">
+                  <p className="h-qtext">{q.text}</p>
+                  {q.options && CHOICES.some((c) => q.options?.[c]) && (
+                    <div className="h-opts">
+                      {CHOICES.filter((c) => q.options?.[c]).map((c) => (
+                        <div key={c} className={q.answer === c ? 'right' : ''}>
+                          <b>{c}</b> {q.options![c]}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="h-answer">
+                    <Eye size={14} /> Answer (only you see this): <b>{round.type === 'mcq' ? `${q.answer} — ${q.options?.[q.answer as 'A'] ?? ''}` : q.answer}</b>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="h-primary-row">
+              <button className="h-primary" disabled={!primary} onClick={() => primary && apply(primary.run)}>
+                {primary ? primary.label : round.type === 'rapid' && !live.rapid ? 'Pick a team for the hot seat ↓' : 'Judge the answer ↓'}
+                <kbd>Space</kbd>
+              </button>
+              <TimerControls live={live} apply={apply} />
+            </div>
+
+            {round.type === 'buzzer' && <BuzzerControls comp={comp} live={live} apply={apply} />}
+            {round.type === 'mcq' && <McqControls comp={comp} live={live} apply={apply} />}
+            {round.type === 'rapid' && <RapidControls comp={comp} live={live} apply={apply} round={round} />}
+            {round.type === 'theory' && <TheoryControls comp={comp} live={live} apply={apply} round={round} />}
+
+            <p className="h-keys">
+              <kbd>Space</kbd> main action · <kbd>C</kbd> correct · <kbd>X</kbd> wrong / pass · <kbd>R</kbd> reveal · <kbd>←</kbd>
+              <kbd>→</kbd> question · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · team buzzer keys:{' '}
+              {comp.teams.map((t) => (
+                <span key={t.id}>
+                  <kbd style={{ borderColor: t.color }}>{t.key || '–'}</kbd> {t.short}{' '}
+                </span>
+              ))}
+            </p>
+          </>
+        ) : (
+          <div className="h-empty">Create a round in Setup to start.</div>
+        )}
+      </main>
+
+      {/* ─────────── right: preview, scores, extras ─────────── */}
+      <aside className="h-col">
+        <section className="h-card">
+          <h3>
+            Preview
+            <button className="h-icon" onClick={togglePreview} title={preview ? 'Hide preview (saves CPU)' : 'Show preview'}>
+              {preview ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </h3>
+          {preview && (
+            <div className="h-preview">
+              <DisplayView comp={comp} live={live} preview />
+            </div>
+          )}
+        </section>
+
+        <Scoreboard comp={comp} live={live} apply={apply} />
+
+        <section className="h-card">
+          <h3>Ticker & break</h3>
+          <TickerBreak live={live} apply={apply} />
+        </section>
+
+        <section className="h-card">
+          <h3>Reset</h3>
+          <div className="h-row">
+            <button className="h-btn ghost sm" onClick={() => confirm('Set every score back to 0?') && apply((l) => resetScores(comp, l))}>
+              Reset scores
+            </button>
+            <button className="h-btn ghost sm warn" onClick={() => confirm('Restart the whole show? Scores and progress reset (you can undo).') && resetShow()}>
+              Restart show
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  );
+}
+
+// ── timer ────────────────────────────────────────────────────────────────────
+function TimerControls({ live, apply }: { live: Live; apply: Apply }) {
+  const now = useNow(200);
+  const t = live.timer;
+  const left = remainingMs(t, now);
+  const running = !!t && t.endsAt !== null;
+  return (
+    <div className={`h-timer${left !== null && left <= 5000 && running ? ' urgent' : ''}`}>
+      <div className="h-clock">{t ? fmtClock(left ?? 0) : '--'}</div>
+      <div className="h-row">
+        <button className="h-icon" disabled={!t || (!running && !(t.paused && t.paused > 0))} onClick={() => apply((l, n) => (running ? pauseTimer(l, n) : resumeTimer(l, n)))} title={running ? 'Pause timer' : 'Resume timer'}>
+          {running ? <Pause size={15} /> : <Play size={15} />}
+        </button>
+        <button className="h-icon" disabled={!t} onClick={() => apply((l, n) => addTime(l, 5, n))} title="Add 5 seconds">
+          +5
+        </button>
+        <button className="h-icon" disabled={!t} onClick={() => apply((l, n) => addTime(l, 15, n))} title="Add 15 seconds">
+          +15
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── buzzer ───────────────────────────────────────────────────────────────────
+function BuzzerControls({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+  const buzzed = comp.teams.find((t) => t.id === live.buzzedTeam);
+  return (
+    <section className="h-card">
+      <h3>Buzzers</h3>
+      {buzzed ? (
+        <div className="h-judge" style={{ ['--tc' as string]: buzzed.color }}>
+          <div>
+            <small>Answering now</small>
+            <b>{buzzed.name}</b>
+          </div>
+          <button className="h-btn good" onClick={() => apply((l, n) => judgeBuzz(comp, l, true, n))}>
+            <Check size={18} /> Correct <kbd>C</kbd>
+          </button>
+          <button className="h-btn bad" onClick={() => apply((l, n) => judgeBuzz(comp, l, false, n))}>
+            <X size={18} /> Wrong <kbd>X</kbd>
+          </button>
+        </div>
+      ) : (
+        <p className="h-muted">{live.phase === 'open' ? 'Buzzers are open — waiting for the first team…' : 'Buzzers are closed. Open them when the question has been read.'}</p>
+      )}
+      <div className="h-teamgrid">
+        {comp.teams.map((t) => {
+          const out = live.lockedOut.includes(t.id);
+          const order = live.buzzOrder.indexOf(t.id);
+          return (
+            <button key={t.id} className="h-teambtn" disabled={live.phase !== 'open' || out} style={{ ['--tc' as string]: t.color }} onClick={() => apply((l, n) => buzz(l, t.id, n))} title="Buzz in for this team">
+              <b>{t.short}</b>
+              <small>{out ? 'locked out' : order >= 0 ? `buzzed #${order + 1}` : t.key ? `key ${t.key}` : 'tap to buzz'}</small>
+            </button>
+          );
+        })}
+      </div>
+      <div className="h-row">
+        <button className="h-btn ghost sm" disabled={live.phase === 'open' || live.phase === 'buzzed'} onClick={() => apply((l, n) => openBuzzers(comp, l, n))}>
+          {live.lockedOut.length ? 'Re-open buzzers' : 'Open buzzers'}
+        </button>
+        <button className="h-btn ghost sm" disabled={live.phase === 'revealed'} onClick={() => apply((l) => reveal(l))}>
+          Reveal answer
+        </button>
+      </div>
+    </section>
+  );
+}
+
+// ── multiple choice ──────────────────────────────────────────────────────────
+function McqControls({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+  const q = currentQuestion(comp, live);
+  const revealed = live.phase === 'revealed';
+  return (
+    <section className="h-card">
+      <h3>
+        Team answers <small className="h-muted">phones lock in automatically — or tap for teams without phones</small>
+      </h3>
+      <div className="h-mcq">
+        {comp.teams.map((t) => {
+          const a = live.answers[t.id]?.choice;
+          return (
+            <div key={t.id} className="h-mcq-row" style={{ ['--tc' as string]: t.color }}>
+              <b>{t.short}</b>
+              {CHOICES.filter((c) => q?.options?.[c]).map((c) => (
+                <button key={c} disabled={revealed} className={`${a === c ? 'on' : ''}${revealed && q?.answer === c ? ' right' : ''}`} onClick={() => apply((l, n) => setAnswer(l, t.id, a === c ? null : c, n))}>
+                  {c}
+                </button>
+              ))}
+              <span className="h-muted">{revealed ? (a === q?.answer ? '✓ correct' : a ? '✗' : 'no answer') : a ? 'locked in' : '—'}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="h-row">
+        <button className="h-btn ghost sm" disabled={live.phase === 'open' || revealed} onClick={() => apply((l, n) => startAnswering(comp, l, n))}>
+          Start answering
+        </button>
+        <button className="h-btn ghost sm" disabled={live.phase !== 'open'} onClick={() => apply((l) => lockAnswers(l))}>
+          <Lock size={14} /> Lock
+        </button>
+        <button className="h-btn ghost sm" disabled={revealed} onClick={() => apply((l, n) => revealMcq(comp, l, n))}>
+          Reveal & score
+        </button>
+      </div>
+    </section>
+  );
+}
+
+// ── rapid fire ───────────────────────────────────────────────────────────────
+function RapidControls({ comp, live, apply, round }: { comp: Competition; live: Live; apply: Apply; round: Round }) {
+  const rp = live.rapid;
+  const running = !!rp?.running;
+  return (
+    <section className="h-card">
+      <h3>
+        <Flame size={16} /> Hot seat
+      </h3>
+      <div className="h-teamgrid">
+        {comp.teams.map((t) => (
+          <button key={t.id} className={`h-teambtn${rp?.teamId === t.id ? ' on' : ''}`} disabled={running} style={{ ['--tc' as string]: t.color }} onClick={() => apply((l) => rapidSetTeam(comp, l, t.id))}>
+            <b>{t.short}</b>
+            <small>{rp?.teamId === t.id ? `${rp.correct} ✓ · ${rp.wrong} ✗` : 'put in hot seat'}</small>
+          </button>
+        ))}
+      </div>
+      {rp && (
+        <div className="h-row">
+          <button className="h-btn" disabled={running || live.qIdx >= round.questions.length} onClick={() => apply((l, n) => rapidStart(comp, l, n))}>
+            <Play size={16} /> Start clock
+          </button>
+          <button className="h-btn good" disabled={!running} onClick={() => apply((l, n) => rapidMark(comp, l, true, n))}>
+            <Check size={18} /> Correct <kbd>C</kbd>
+          </button>
+          <button className="h-btn bad" disabled={!running} onClick={() => apply((l, n) => rapidMark(comp, l, false, n))}>
+            <X size={18} /> Wrong / pass <kbd>X</kbd>
+          </button>
+          <button className="h-btn ghost" disabled={!running} onClick={() => apply((l) => rapidEnd(comp, l))}>
+            End turn
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ── theory ───────────────────────────────────────────────────────────────────
+function markSteps(cap: number) {
+  if (cap <= 10) return Array.from({ length: cap + 1 }, (_, i) => i);
+  return Array.from(new Set([0, Math.round(cap / 4), Math.round(cap / 2), Math.round((cap * 3) / 4), cap]));
+}
+
+function TheoryControls({ comp, live, apply, round }: { comp: Competition; live: Live; apply: Apply; round: Round }) {
+  const q = currentQuestion(comp, live);
+  const cap = live.isBonus ? round.bonus : pointsFor(round, q);
+  const revealed = live.phase === 'revealed';
+  if (round.theoryMode === 'all') {
+    return (
+      <section className="h-card">
+        <h3>Marks for this question (max {cap})</h3>
+        <div className="h-mcq">
+          {comp.teams.map((t) => (
+            <div key={t.id} className="h-mcq-row" style={{ ['--tc' as string]: t.color }}>
+              <b>{t.short}</b>
+              {markSteps(cap).map((m) => (
+                <button key={m} className={live.marks[t.id] === m ? 'on' : ''} onClick={() => apply((l, n) => setMarks(comp, l, t.id, m, n))}>
+                  {m}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="h-row">
+          <button className="h-btn ghost sm" disabled={live.phase === 'open'} onClick={() => apply((l, n) => startThinking(comp, l, n))}>
+            Start thinking time
+          </button>
+          <button className="h-btn ghost sm" disabled={revealed} onClick={() => apply((l) => reveal(l))}>
+            Reveal answer
+          </button>
+        </div>
+      </section>
+    );
+  }
+  const directed = comp.teams.find((t) => t.id === live.directedTo);
+  return (
+    <section className="h-card">
+      <h3>
+        Directed question {live.isBonus && <span className="h-chip hot">BONUS · {round.bonus} marks</span>}
+      </h3>
+      <div className="h-row wrap">
+        <span className="h-muted">For:</span>
+        {comp.teams.map((t) => (
+          <button key={t.id} className={`h-pill${live.directedTo === t.id ? ' on' : ''}`} style={{ ['--tc' as string]: t.color }} disabled={revealed} onClick={() => apply((l) => setDirected(l, t.id))}>
+            {t.short}
+          </button>
+        ))}
+      </div>
+      {directed && !revealed && (
+        <>
+          <div className="h-row wrap">
+            <span className="h-muted">Award {directed.short}:</span>
+            {markSteps(cap).map((m) => (
+              <button key={m} className={`h-pill${m === cap ? ' good' : ''}`} onClick={() => apply((l, n) => awardDirected(comp, l, m, n))}>
+                {m}
+              </button>
+            ))}
+          </div>
+          <div className="h-row">
+            <button className="h-btn ghost sm" disabled={live.phase === 'open'} onClick={() => apply((l, n) => startThinking(comp, l, n))}>
+              Start {live.isBonus ? 'bonus' : 'thinking'} time
+            </button>
+            {!live.isBonus && (
+              <button className="h-btn bad sm" onClick={() => apply((l) => passBonus(comp, l))}>
+                Wrong — pass as bonus <kbd>X</kbd>
+              </button>
+            )}
+            <button className="h-btn ghost sm" onClick={() => apply((l) => reveal(l))}>
+              Reveal answer
+            </button>
+          </div>
+        </>
+      )}
+      {revealed && Object.keys(live.marks).length > 0 && (
+        <p className="h-muted">
+          Awarded: {comp.teams.filter((t) => live.marks[t.id] !== undefined).map((t) => `${t.short} ${live.marks[t.id]}`).join(' · ')}
+        </p>
+      )}
+    </section>
+  );
+}
+
+// ── scoreboard ───────────────────────────────────────────────────────────────
+function Scoreboard({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+  const r = currentRound(comp, live);
+  const step = r ? Math.max(1, r.points) : 10;
+  const [edit, setEdit] = useState<string | null>(null);
+  return (
+    <section className="h-card">
+      <h3>Scores</h3>
+      <div className="h-scores">
+        {comp.teams.map((t) => (
+          <div key={t.id} className="h-score" style={{ ['--tc' as string]: t.color }}>
+            <b title={t.name}>{t.short}</b>
+            <button className="h-icon" onClick={() => apply((l, n) => adjustScore(l, t.id, -step, n))}>
+              −{step}
+            </button>
+            <button className="h-icon" onClick={() => apply((l, n) => adjustScore(l, t.id, -1, n))}>
+              −1
+            </button>
+            {edit === t.id ? (
+              <input
+                autoFocus
+                type="number"
+                defaultValue={live.scores[t.id] ?? 0}
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) apply((l, n) => setScore(l, t.id, v, n));
+                  setEdit(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  if (e.key === 'Escape') setEdit(null);
+                }}
+              />
+            ) : (
+              <span className="h-val" onClick={() => setEdit(t.id)} title="Click to type a score">
+                {live.scores[t.id] ?? 0}
+              </span>
+            )}
+            <button className="h-icon" onClick={() => apply((l, n) => adjustScore(l, t.id, 1, n))}>
+              +1
+            </button>
+            <button className="h-icon" onClick={() => apply((l, n) => adjustScore(l, t.id, step, n))}>
+              <Plus size={12} />
+              {step}
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TickerBreak({ live, apply }: { live: Live; apply: Apply }) {
+  const [text, setText] = useState(live.ticker);
+  const [label, setLabel] = useState(live.breakLabel);
+  const [mins, setMins] = useState(5);
+  return (
+    <div className="h-stack">
+      <div className="h-row">
+        <input className="h-input" placeholder="Ticker message, e.g. Welcome parents & guests!" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && apply((l) => setTicker(l, text.trim()))} />
+        <button className="h-btn sm" onClick={() => apply((l) => setTicker(l, text.trim()))}>
+          Show
+        </button>
+        <button className="h-btn ghost sm" disabled={!live.ticker} onClick={() => apply((l) => setTicker(l, ''))}>
+          Clear
+        </button>
+      </div>
+      <div className="h-row">
+        <input className="h-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Break title" />
+        <input className="h-input num" type="number" min={0} max={120} value={mins} onChange={(e) => setMins(Number(e.target.value))} title="Minutes (0 = no countdown)" />
+        <button className="h-btn sm" onClick={() => apply((l, n) => startBreak(l, label, mins, n))}>
+          <Coffee size={14} /> Break
+        </button>
+      </div>
+      <button className="h-btn ghost sm" onClick={() => apply((l) => setScene(l, 'question'))}>
+        <ChevronLeft size={14} /> Back to the question
+      </button>
+    </div>
+  );
+}

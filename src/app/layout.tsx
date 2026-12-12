@@ -1,24 +1,21 @@
-import type { Metadata } from 'next';
-import { Poppins } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import { Bebas_Neue, Outfit } from 'next/font/google';
 import './globals.css';
 
-// Qizora brand typeface.
-const poppins = Poppins({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
-  variable: '--font-poppins',
-  display: 'swap',
-});
+const display = Bebas_Neue({ subsets: ['latin'], weight: '400', variable: '--font-display', display: 'swap' });
+const body = Outfit({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800', '900'], variable: '--font-body', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Qizora — live quiz competitions for schools',
+  title: 'Showdown — live quiz competition engine',
   description:
-    'Run branded, real-time quiz competitions on the big screen. Team battles, speed rounds, quiz bowls and live leaderboards. Learn. Practice. Win.',
+    'Free, broadcast-style quiz competitions: buzzer, multiple-choice, rapid-fire and theory rounds with a cinematic audience display. Works offline on one laptop, or online with phones.',
 };
+
+export const viewport: Viewport = { themeColor: '#030720' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={poppins.variable}>
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>{children}</body>
     </html>
   );
