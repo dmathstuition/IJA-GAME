@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Coffee, Copy, Crown, Eye, EyeOff, Flame, Hand, Home, Lock, Pause, Play, Plus, Trophy, Users, Video, X, Zap } from 'lucide-react';
+import { Check, ChevronLeft, Coffee, Copy, Crown, Eye, EyeOff, Flame, Hand, Home, Hourglass, Image as ImageIcon, Lock, Music, Pause, Play, Plus, Sparkles, Star, Trophy, Users, Video, VolumeX, X, Zap } from 'lucide-react';
 import {
   addTime,
   adjustScore,
@@ -31,18 +31,22 @@ import {
   setDirected,
   setMarks,
   setCam,
+  setIntro,
+  setMusic,
   setScene,
   setScore,
   setTicker,
   showQuestion,
   startAnswering,
   startBreak,
+  startCountdown,
   startThinking,
 } from '@/lib/engine';
 import { ROUND_LABEL } from '@/lib/defaults';
 import { fmtClock, useNow } from '@/lib/hooks';
 import { CHOICES, type Competition, type Live, type Round, type Scene } from '@/lib/types';
 import { DisplayView } from '../display/DisplayView';
+import { MathText } from '../MathText';
 import type { Apply } from './HostApp';
 
 type Props = {
@@ -59,12 +63,16 @@ type Props = {
 type Action = { label: string; run: (l: Live, now: number) => Live };
 
 const SCENE_BTNS: { scene: Scene; label: string; icon: typeof Home }[] = [
+  { scene: 'countdown', label: 'Countdown', icon: Hourglass },
   { scene: 'welcome', label: 'Welcome', icon: Home },
   { scene: 'teams', label: 'Teams', icon: Users },
+  { scene: 'intro', label: 'Walk-on', icon: Star },
   { scene: 'round', label: 'Round intro', icon: Zap },
   { scene: 'question', label: 'Question', icon: Hand },
   { scene: 'scores', label: 'Leaderboard', icon: Trophy },
   { scene: 'champion', label: 'Champion', icon: Crown },
+  { scene: 'highlights', label: 'Highlights', icon: Sparkles },
+  { scene: 'sponsors', label: 'Sponsors', icon: ImageIcon },
   { scene: 'hold', label: 'Hold', icon: Pause },
   { scene: 'camera', label: 'Camera', icon: Video },
 ];
@@ -80,6 +88,13 @@ const PHASE_LABEL: Record<Live['phase'], string> = {
 
 /** What the big button (and Space) does right now. */
 function primaryAction(comp: Competition, live: Live): Action | null {
+  if (live.scene === 'countdown') return { label: 'Start the show', run: (l) => setScene(l, 'welcome') };
+  if (live.scene === 'intro' && comp.teams.length) {
+    // The intro screen falls back to the first school when none is picked.
+    const cur = Math.max(0, comp.teams.findIndex((t) => t.id === live.introTeam));
+    const nextTeam = comp.teams[cur + 1];
+    return nextTeam ? { label: `Next school: ${nextTeam.short}`, run: (l) => setIntro(l, nextTeam.id) } : { label: 'Show all teams', run: (l) => setScene(l, 'teams') };
+  }
   const r = currentRound(comp, live);
   if (!r) return null;
   if (r.type === 'rapid') {
@@ -182,7 +197,7 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
           <h3>Screen</h3>
           <div className="h-scenes">
             {SCENE_BTNS.map(({ scene, label, icon: Icon }) => (
-              <button key={scene} className={live.scene === scene ? 'on' : ''} onClick={() => apply((l) => setScene(l, scene))}>
+              <button key={scene} className={live.scene === scene ? 'on' : ''} onClick={() => apply((l) => (scene === 'intro' && live.scene !== 'intro' ? setIntro(l, comp.teams[0]?.id ?? null) : setScene(l, scene)))}>
                 <Icon size={16} /> {label}
               </button>
             ))}
@@ -259,18 +274,22 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
               <div className="h-qcard">
                 {q.image && <img src={q.image} alt="" />}
                 <div className="h-grow">
-                  <p className="h-qtext">{q.text}</p>
+                  <p className="h-qtext">
+                    <MathText text={q.text} />
+                  </p>
                   {q.options && CHOICES.some((c) => q.options?.[c]) && (
                     <div className="h-opts">
                       {CHOICES.filter((c) => q.options?.[c]).map((c) => (
                         <div key={c} className={q.answer === c ? 'right' : ''}>
-                          <b>{c}</b> {q.options![c]}
+                          <b>{c}</b> <MathText text={q.options![c]!} />
                         </div>
                       ))}
                     </div>
                   )}
                   <div className="h-answer">
-                    <Eye size={14} /> Answer (only you see this): <b>{round.type === 'mcq' ? `${q.answer} — ${q.options?.[q.answer as 'A'] ?? ''}` : q.answer}</b>
+                    <Eye size={14} /> Answer (only you see this): <b>
+                      <MathText text={round.type === 'mcq' ? `${q.answer} — ${q.options?.[q.answer as 'A'] ?? ''}` : q.answer} />
+                    </b>
                   </div>
                 </div>
               </div>
@@ -321,6 +340,13 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
         </section>
 
         <Scoreboard comp={comp} live={live} apply={apply} />
+
+        <section className="h-card">
+          <h3>
+            <Star size={14} /> Show opening & music
+          </h3>
+          <ShowOpening comp={comp} live={live} apply={apply} />
+        </section>
 
         <section className="h-card">
           <h3>
@@ -695,6 +721,67 @@ function CameraControls({ live, apply, streamLink, copy }: { live: Live; apply: 
       <button className="h-btn ghost sm" disabled={!streamLink} onClick={() => streamLink && copy(streamLink, 'Streaming overlay link')} title={streamLink ? 'Transparent graphics for OBS — keep it private' : 'Needs the online link (Supabase keys) configured'}>
         <Copy size={14} /> Copy streaming overlay link (OBS)
       </button>
+    </div>
+  );
+}
+
+function ShowOpening({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+  const [label, setLabel] = useState(live.countdownLabel);
+  const [mode, setMode] = useState<'mins' | 'clock'>('mins');
+  const [mins, setMins] = useState(10);
+  const [clock, setClock] = useState('');
+  const endsAt = (now: number): number | null => {
+    if (mode === 'mins') return mins > 0 ? now + mins * 60_000 : null;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(clock);
+    if (!m) return null;
+    const d = new Date(now);
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (d.getTime() < now - 60_000) d.setDate(d.getDate() + 1); // a time already gone means tomorrow
+    return d.getTime();
+  };
+  const hasMusic = Object.values(comp.music ?? {}).some(Boolean);
+  return (
+    <div className="h-stack">
+      <div className="h-row">
+        <input className="h-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="The show starts in" title="Words above the countdown" />
+      </div>
+      <div className="h-row">
+        <select className="h-input" style={{ flex: '0 0 auto', width: 'auto' }} value={mode} onChange={(e) => setMode(e.target.value as 'mins' | 'clock')}>
+          <option value="mins">Minutes from now</option>
+          <option value="clock">At a time of day</option>
+        </select>
+        {mode === 'mins' ? (
+          <input className="h-input num" type="number" min={0} max={600} value={mins} onChange={(e) => setMins(Number(e.target.value))} title="Minutes (0 = “Starting soon” with no clock)" />
+        ) : (
+          <input className="h-input" type="time" value={clock} onChange={(e) => setClock(e.target.value)} title="Start time" />
+        )}
+        <button className="h-btn sm" onClick={() => apply((l, n) => startCountdown(l, label.trim(), endsAt(n)))}>
+          <Hourglass size={14} /> Countdown
+        </button>
+      </div>
+      {comp.teams.length > 0 && (
+        <>
+          <div className="h-sub">Walk-on intros</div>
+          <div className="h-chipsel">
+            {comp.teams.map((t) => (
+              <button key={t.id} className={live.scene === 'intro' && live.introTeam === t.id ? 'on' : ''} style={{ ['--tc' as string]: t.color }} onClick={() => apply((l) => setIntro(l, t.id))} title={t.name}>
+                {t.short}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="h-row">
+        <button className={`h-btn sm${live.music ? '' : ' ghost'}`} disabled={!hasMusic} onClick={() => apply((l) => setMusic(l, !l.music), { undoable: false })} title={hasMusic ? 'Background music on the display' : 'Upload music in Setup → Music & sponsor slides'}>
+          {live.music ? <Music size={14} /> : <VolumeX size={14} />} Music {live.music ? 'on' : 'off'}
+        </button>
+        <button className={`h-btn sm${live.scene === 'sponsors' ? '' : ' ghost'}`} onClick={() => apply((l) => setScene(l, 'sponsors'))}>
+          <ImageIcon size={14} /> Sponsor slides
+        </button>
+        <button className={`h-btn sm${live.scene === 'highlights' ? '' : ' ghost'}`} onClick={() => apply((l) => setScene(l, 'highlights'))}>
+          <Sparkles size={14} /> Highlights
+        </button>
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { DEFAULT_CAM } from '@/lib/defaults';
 import type { Competition, Live } from '@/lib/types';
 import { CameraFill, CameraPip, CameraQuestion, CameraScene, CamCtx, isCamFull, type CamSource } from './camera';
 import { Backdrop, SkewCtx, Stage } from './parts';
+import { CountdownScene, HighlightsScene, IntroScene, SponsorsScene } from './extras';
 import { Bug, LowerThird, SCENES, Ticker } from './scenes';
 import './display.css';
 
@@ -12,6 +13,10 @@ type P = { comp: Competition; live: Live };
 
 function pickScene(live: Live): (p: P) => React.ReactNode {
   if (live.scene === 'camera') return CameraScene;
+  if (live.scene === 'countdown') return CountdownScene;
+  if (live.scene === 'intro') return IntroScene;
+  if (live.scene === 'sponsors') return SponsorsScene;
+  if (live.scene === 'highlights') return HighlightsScene;
   if (live.scene === 'question' && live.cam?.layout === 'full') return CameraQuestion;
   return SCENES[live.scene as keyof typeof SCENES] ?? SCENES.hold;
 }
@@ -39,8 +44,13 @@ export function DisplayView({
   const camState = live.cam ?? DEFAULT_CAM;
   const Scene = pickScene(live);
   const camFull = isCamFull(live);
-  const key = live.scene === 'question' || live.scene === 'round' ? `${live.scene}-${live.roundIdx}-${camFull ? 'cam' : 'gfx'}` : live.scene;
-  const showBug = !['welcome', 'hold', 'champion'].includes(live.scene);
+  const key =
+    live.scene === 'question' || live.scene === 'round'
+      ? `${live.scene}-${live.roundIdx}-${camFull ? 'cam' : 'gfx'}`
+      : live.scene === 'intro'
+        ? `intro-${live.introTeam}`
+        : live.scene;
+  const showBug = !['welcome', 'hold', 'champion', 'countdown'].includes(live.scene);
   const showLower = (live.scene === 'question' || live.scene === 'camera') && comp.teams.length > 0;
   const showPip = camState.layout === 'corner' && !camFull;
   const lite = comp.settings?.motion === 'lite';

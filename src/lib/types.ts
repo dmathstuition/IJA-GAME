@@ -61,9 +61,40 @@ export interface Team {
   short: string;
   color: string;
   logo?: string;
+  /** Contestant names as free text (older setups). `roster` takes over when filled in. */
   members?: string;
+  /** Contestants, with optional photos, for the walk-on intro. */
+  roster?: Member[];
+  /** Team / school photo for the walk-on intro (media reference). */
+  photo?: string;
+  /** Short line for the walk-on intro, e.g. "Defending champions". */
+  tagline?: string;
   /** Keyboard key that buzzes this team in offline mode. */
   key: string;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  /** e.g. "Captain", "SS2". */
+  role?: string;
+  /** Media reference ("media:<id>") or data URL. */
+  photo?: string;
+}
+
+/** Where each uploaded track plays. */
+export type MusicSlot = 'intro' | 'walkon' | 'break' | 'champion';
+export interface MusicTrack {
+  /** Media reference ("media:<id>"). */
+  ref: string;
+  name: string;
+}
+
+export interface SponsorSlide {
+  id: string;
+  /** Media reference ("media:<id>"). */
+  image: string;
+  caption?: string;
 }
 
 /** Show-wide presentation & rules options. */
@@ -87,6 +118,10 @@ export interface ShowSettings {
   fireworks: boolean;
   /** Show school names (not just codes) on the scoreboard strip. */
   fullNames: boolean;
+  /** 0–1 volume for uploaded music (separate from sound effects). */
+  musicVolume: number;
+  /** Seconds each sponsor slide stays up. */
+  slideSecs: number;
 }
 
 /** A saved set of questions (a subject / section) kept across competitions. */
@@ -112,9 +147,42 @@ export interface Competition {
   teams: Team[];
   rounds: Round[];
   settings: ShowSettings;
+  /** Uploaded music, by where it plays. */
+  music: Partial<Record<MusicSlot, MusicTrack>>;
+  /** Sponsor adverts shown between rounds and during breaks. */
+  slides: SponsorSlide[];
 }
 
-export type Scene = 'welcome' | 'teams' | 'round' | 'question' | 'scores' | 'champion' | 'break' | 'hold' | 'camera';
+export type Scene =
+  | 'welcome'
+  | 'teams'
+  | 'round'
+  | 'question'
+  | 'scores'
+  | 'champion'
+  | 'break'
+  | 'hold'
+  | 'camera'
+  | 'countdown'
+  | 'intro'
+  | 'sponsors'
+  | 'highlights';
+
+/** Running numbers for the end-of-show highlights. Keys are team ids. */
+export interface ShowStats {
+  /** roundIdx → team → points scored in that round. */
+  roundPts: Record<string, Record<string, number>>;
+  /** Answers judged right / attempted. */
+  right: Record<string, number>;
+  tries: Record<string, number>;
+  /** Buzzes won (first to buzz). */
+  buzzWins: Record<string, number>;
+  /** Fastest buzz after the buzzers opened. */
+  fastest: { teamId: string; ms: number; roundIdx: number; qIdx: number } | null;
+  bonusWins: Record<string, number>;
+  /** Most correct answers in one rapid-fire turn. */
+  rapidBest: { teamId: string; n: number } | null;
+}
 
 /** Live camera on the audience display (for showing contestants / live streams). */
 export interface CamState {
@@ -193,6 +261,16 @@ export interface Live {
   /** Bonus passes used on the current question. */
   passes: number;
   cam: CamState;
+  /** When the buzzers last opened (for reaction times). */
+  openedAt: number | null;
+  /** School being introduced on the 'intro' scene. */
+  introTeam: string | null;
+  /** Pre-show countdown target and title. */
+  countdownEndsAt: number | null;
+  countdownLabel: string;
+  /** Uploaded music on/off (the display picks the track from the scene). */
+  music: boolean;
+  stats: ShowStats;
 }
 
 /** What phones receive — never contains answers. */

@@ -3,8 +3,8 @@
 //  writer; every function returns a NEW object with `rev` bumped, so displays
 //  can apply the highest revision they've seen and ignore stale messages.
 // ─────────────────────────────────────────────────────────────────────────────
-import type { CamState, Choice, Competition, Live, Phase, Question, Round, Scene, Timer } from './types';
-import { uid } from './defaults';
+import type { CamState, Choice, Competition, Live, Phase, Question, Round, Scene, ShowStats, Timer } from './types';
+import { emptyStats, uid } from './defaults';
 
 const bump = (live: Live, patch: Partial<Live>): Live => ({ ...live, ...patch, rev: live.rev + 1 });
 
@@ -44,12 +44,28 @@ export const currentQuestion = (comp: Competition, live: Live): Question | undef
 export const pointsFor = (round: Round, q?: Question) => q?.points ?? round.points;
 export const timeFor = (round: Round, q?: Question) => q?.time ?? round.time;
 
+// ── highlights bookkeeping ──────────────────────────────────────────────────
+type Counter = 'right' | 'tries' | 'buzzWins' | 'bonusWins';
+const statsOf = (live: Live): ShowStats => live.stats ?? emptyStats();
+function count(stats: ShowStats, key: Counter, teamId: string, n = 1): ShowStats {
+  return { ...stats, [key]: { ...stats[key], [teamId]: (stats[key][teamId] ?? 0) + n } };
+}
+/** Record an answer attempt (and whether it was right). */
+function judged(live: Live, teamId: string, right: boolean): ShowStats {
+  const s = count(statsOf(live), 'tries', teamId);
+  return right ? count(s, 'right', teamId) : s;
+}
+
 // ── scoring ──────────────────────────────────────────────────────────────────
 function withAward(live: Live, teamId: string, delta: number, now: number): Partial<Live> {
   if (!delta) return {};
+  const stats = statsOf(live);
+  const r = String(live.roundIdx);
+  const round = stats.roundPts[r] ?? {};
   return {
     scores: { ...live.scores, [teamId]: (live.scores[teamId] ?? 0) + delta },
     awards: [...live.awards, { id: uid(), teamId, delta, at: now }].slice(-12),
+    stats: { ...stats, roundPts: { ...stats.roundPts, [r]: { ...round, [teamId]: (round[teamId] ?? 0) + delta } } },
   };
 }
 
@@ -74,6 +90,10 @@ export const setScene = (live: Live, scene: Scene): Live => bump(live, { scene }
 export const setTicker = (live: Live, ticker: string): Live => bump(live, { ticker });
 export const setMuted = (live: Live, muted: boolean): Live => bump(live, { muted });
 export const setCam = (live: Live, patch: Partial<CamState>): Live => bump(live, { cam: { ...live.cam, ...patch } });
+export const setIntro = (live: Live, teamId: string | null): Live => bump(live, { scene: 'intro', introTeam: teamId });
+export const setMusic = (live: Live, music: boolean): Live => bump(live, { music });
+export const startCountdown = (live: Live, label: string, endsAt: number | null): Live =>
+  bump(live, { scene: 'countdown', countdownLabel: label || 'The show starts in', countdownEndsAt: endsAt });
 export const startBreak = (live: Live, label: string, minutes: number, now: number): Live =>
   bump(live, { scene: 'break', breakLabel: label || "We'll be right back", breakEndsAt: minutes > 0 ? now + minutes * 60_000 : null });
 
@@ -153,12 +173,16 @@ export function reveal(live: Live): Live {
 export function openBuzzers(comp: Competition, live: Live, now: number): Live {
   const round = currentRound(comp, live);
   if (!round) return live;
-  return bump(live, { scene: 'question', phase: 'open', buzzedTeam: null, timer: startTimer(timeFor(round, currentQuestion(comp, live)), now) });
+  return bump(live, { scene: 'question', phase: 'open', buzzedTeam: null, openedAt: now, timer: startTimer(timeFor(round, currentQuestion(comp, live)), now) });
 }
 
 export function buzz(comp: Competition, live: Live, teamId: string, now: number): Live {
   if (live.phase !== 'open' || live.buzzedTeam || live.lockedOut.includes(teamId)) return live;
+  let stats = count(statsOf(live), 'buzzWins', teamId);
+  const ms = live.openedAt ? now - live.openedAt : null;
+  if (ms !== null && ms >= 0 && (!stats.fastest || ms < stats.fastest.ms)) stats = { ...stats, fastest: { teamId, ms, roundIdx: live.roundIdx, qIdx: live.qIdx } };
   return bump(live, {
+    stats,
     phase: 'buzzed',
     buzzedTeam: teamId,
     buzzOrder: [...live.buzzOrder, teamId],
@@ -174,13 +198,17 @@ export function judgeBuzz(comp: Competition, live: Live, correct: boolean, now: 
   const q = currentQuestion(comp, live);
   if (correct) {
     const pts = live.isBonus ? round.bonus : pointsFor(round, q);
-    return bump(live, { ...withAward(live, team, pts, now), phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null });
+    const awarded = { ...live, ...withAward(live, team, pts, now) };
+    let stats = judged(awarded, team, true);
+    if (live.isBonus) stats = count(stats, 'bonusWins', team);
+    return bump(awarded, { phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null, stats });
   }
   const lockedOut = [...live.lockedOut, team];
   // Bonus attempts are never penalised; optionally never push a score below zero.
   let pen = live.isBonus ? 0 : round.penalty;
   if (!comp.settings.allowNegative) pen = Math.min(pen, Math.max(0, live.scores[team] ?? 0));
   const penalised = withAward(live, team, -pen, now);
+  penalised.stats = judged({ ...live, ...penalised }, team, false);
   if (round.bonusOn) {
     const next = live.passes < round.bonusPasses ? nextTeam(comp, team, lockedOut) : null;
     if (next) {
@@ -203,6 +231,7 @@ export function judgeBuzz(comp: Competition, live: Live, correct: boolean, now: 
     ...penalised,
     lockedOut,
     buzzedTeam: null,
+    openedAt: everyoneOut ? live.openedAt : now,
     phase: everyoneOut ? 'reading' : 'open',
     timer: everyoneOut ? null : startTimer(timeFor(round, q), now),
   });
@@ -241,6 +270,7 @@ export function revealMcq(comp: Competition, live: Live, now: number): Live {
   const winners = comp.teams.filter((t) => live.answers[t.id]?.choice === q.answer).map((t) => t.id);
   let acc: Live = live;
   for (const id of winners) acc = { ...acc, ...withAward(acc, id, pointsFor(round, q), now) };
+  for (const t of comp.teams) if (live.answers[t.id]) acc = { ...acc, stats: judged(acc, t.id, winners.includes(t.id)) };
   return bump(acc, { phase: 'revealed', timer: null, correctTeams: winners, scene: 'question' });
 }
 
@@ -267,7 +297,10 @@ export function rapidStart(comp: Competition, live: Live, now: number): Live {
 export function rapidEnd(comp: Competition, live: Live): Live {
   const round = currentRound(comp, live);
   if (!round || !live.rapid) return live;
+  const stats = statsOf(live);
+  const best = stats.rapidBest && stats.rapidBest.n >= live.rapid.correct ? stats.rapidBest : live.rapid.correct > 0 ? { teamId: live.rapid.teamId, n: live.rapid.correct } : stats.rapidBest;
   return bump(live, {
+    stats: { ...stats, rapidBest: best },
     phase: 'revealed',
     timer: null,
     rapid: { ...live.rapid, running: false },
@@ -282,7 +315,8 @@ export function rapidMark(comp: Competition, live: Live, correct: boolean, now: 
   const scored = correct ? withAward(live, live.rapid.teamId, pointsFor(round, q), now) : {};
   const rapid = { ...live.rapid, correct: live.rapid.correct + (correct ? 1 : 0), wrong: live.rapid.wrong + (correct ? 0 : 1) };
   const nextIdx = live.qIdx + 1;
-  const moved = bump(live, { ...scored, rapid, qIdx: nextIdx, rapidCursor: { ...live.rapidCursor, [round.id]: nextIdx } });
+  const stats = judged({ ...live, ...scored }, live.rapid.teamId, correct);
+  const moved = bump(live, { ...scored, stats, rapid, qIdx: nextIdx, rapidCursor: { ...live.rapidCursor, [round.id]: nextIdx } });
   return nextIdx >= round.questions.length ? rapidEnd(comp, moved) : moved;
 }
 
@@ -308,7 +342,10 @@ export function setMarks(comp: Competition, live: Live, teamId: string, marks: n
 /** Directed question answered: award and reveal in one step. */
 export function awardDirected(comp: Competition, live: Live, marks: number, now: number): Live {
   if (!live.directedTo) return live;
-  return reveal(setMarks(comp, live, live.directedTo, marks, now));
+  const marked = setMarks(comp, live, live.directedTo, marks, now);
+  let stats = judged(marked, live.directedTo, marks > 0);
+  if (live.isBonus && marks > 0) stats = count(stats, 'bonusWins', live.directedTo);
+  return reveal({ ...marked, stats });
 }
 
 /** Directed answer was wrong — pass to the next team as a bonus (or reveal when no passes are left). */
@@ -317,7 +354,8 @@ export function passBonus(comp: Competition, live: Live, now: number): Live {
   const from = live.directedTo;
   if (!round || !from) return live;
   const lockedOut = [...live.lockedOut, from];
-  if (!canPass(comp, live)) return reveal(bump(live, { lockedOut }));
+  const stats = judged(live, from, false);
+  if (!canPass(comp, live)) return reveal(bump(live, { lockedOut, stats }));
   const next = nextTeam(comp, from, lockedOut)!;
   return bump(live, {
     directedTo: next,
@@ -326,6 +364,7 @@ export function passBonus(comp: Competition, live: Live, now: number): Live {
     bonusSeq: live.bonusSeq + 1,
     bonusFrom: from,
     lockedOut,
+    stats,
     phase: round.bonusTime > 0 ? 'open' : 'reading',
     timer: startTimer(round.bonusTime, now),
   });
@@ -350,5 +389,5 @@ export function tick(comp: Competition, live: Live, now: number): Live {
 
 // ── whole-show resets ───────────────────────────────────────────────────────
 export function resetScores(comp: Competition, live: Live): Live {
-  return bump(live, { scores: Object.fromEntries(comp.teams.map((t) => [t.id, 0])), awards: [], rapidCursor: {} });
+  return bump(live, { scores: Object.fromEntries(comp.teams.map((t) => [t.id, 0])), awards: [], rapidCursor: {}, stats: emptyStats() });
 }
