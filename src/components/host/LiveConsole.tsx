@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Coffee, Copy, Crown, Eye, EyeOff, Flame, Hand, Home, Hourglass, Image as ImageIcon, Lock, Music, Pause, Play, Plus, Sparkles, Star, Trophy, Users, Video, VolumeX, X, Zap } from 'lucide-react';
+import { Camera as CameraIcon, Check, ChevronLeft, Coffee, Copy, Crown, ExternalLink, Eye, EyeOff, Flame, Hand, Home, Hourglass, Image as ImageIcon, ListOrdered, Lock, Mic, MonitorSmartphone, Music, Pause, Play, Plus, Sparkles, Star, Trophy, Users, Video, VolumeX, X, Zap } from 'lucide-react';
 import {
   addTime,
   adjustScore,
@@ -36,12 +36,14 @@ import {
   setScene,
   setScore,
   setTicker,
+  showPhotoFinish,
   showQuestion,
   startAnswering,
   startBreak,
   startCountdown,
   startThinking,
 } from '@/lib/engine';
+import { cueDetail, cueLabel, cuesOf, runCue } from '@/lib/cues';
 import { ROUND_LABEL } from '@/lib/defaults';
 import { fmtClock, useNow } from '@/lib/hooks';
 import { CHOICES, type Competition, type Live, type Round, type Scene } from '@/lib/types';
@@ -59,6 +61,8 @@ type Props = {
   /** Display link for OBS / streaming software (null when online links are not configured). */
   streamLink: string | null;
   copy: (text: string, what: string) => void;
+  /** Links for the presenter tablet and podium screens (null = online link not configured). */
+  screens: { presenter: string; podium: (teamShort: string) => string; online: boolean };
 };
 type Action = { label: string; run: (l: Live, now: number) => Live };
 
@@ -141,7 +145,15 @@ function judge(comp: Competition, live: Live, correct: boolean): Action | null {
   return null;
 }
 
-export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, streamLink, copy }: Props) {
+/** GO: run the next step of the running order. */
+function goAction(comp: Competition, live: Live): Action | null {
+  const cues = cuesOf(comp);
+  const i = live.cueIdx + 1;
+  return i < cues.length ? { label: cueLabel(comp, cues[i]), run: (l, n) => runCue(comp, l, i, n) } : null;
+}
+const photoOn = (l: Live, now: number) => !!l.photoFinishAt && now < l.photoFinishAt + 8000;
+
+export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, streamLink, copy, screens }: Props) {
   const round = currentRound(comp, live);
   const q = currentQuestion(comp, live);
   const primary = primaryAction(comp, live);
@@ -175,6 +187,8 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
       if (k.length === 1 && onTeamKey(k)) return void e.preventDefault();
       let a: Action | null = null;
       if (k === ' ' || k === 'enter') a = primary;
+      else if (k === 'g') a = goAction(comp, live);
+      else if (k === 'f' && round?.type === 'buzzer' && (live.buzzLog?.length ?? 0) > 0) a = { label: '', run: (l, n) => showPhotoFinish(l, !photoOn(l, n), n) };
       else if (k === 'c') a = judge(comp, live, true);
       else if (k === 'x') a = judge(comp, live, false);
       else if ((k === 'arrowright' || k === 'n') && round && round.type !== 'rapid') a = { label: '', run: (l) => loadQuestion(comp, l, l.qIdx + 1) };
@@ -193,6 +207,8 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
     <div className="h-live">
       {/* ─────────── left: scenes, rounds, questions ─────────── */}
       <aside className="h-col">
+        <RunningOrder comp={comp} live={live} apply={apply} />
+
         <section className="h-card">
           <h3>Screen</h3>
           <div className="h-scenes">
@@ -310,7 +326,7 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
 
             <p className="h-keys">
               <kbd>Space</kbd> main action · <kbd>C</kbd> correct · <kbd>X</kbd> wrong / pass · <kbd>R</kbd> reveal · <kbd>←</kbd>
-              <kbd>→</kbd> question · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · team buzzer keys:{' '}
+              <kbd>→</kbd> question · <kbd>G</kbd> GO · <kbd>F</kbd> photo finish · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · team buzzer keys:{' '}
               {comp.teams.map((t) => (
                 <span key={t.id}>
                   <kbd style={{ borderColor: t.color }}>{t.key || '–'}</kbd> {t.short}{' '}
@@ -346,6 +362,13 @@ export function LiveConsole({ comp, live, apply, undo, resetShow, onTeamKey, str
             <Star size={14} /> Show opening & music
           </h3>
           <ShowOpening comp={comp} live={live} apply={apply} />
+        </section>
+
+        <section className="h-card">
+          <h3>
+            <MonitorSmartphone size={14} /> Presenter & podium screens
+          </h3>
+          <ExtraScreens comp={comp} screens={screens} copy={copy} />
         </section>
 
         <section className="h-card">
@@ -443,8 +466,20 @@ function BuzzerControls({ comp, live, apply, round }: { comp: Competition; live:
         <button className="h-btn ghost sm" disabled={live.phase === 'revealed'} onClick={() => apply((l) => reveal(l))}>
           Reveal answer
         </button>
+        <PhotoFinishButton live={live} apply={apply} />
       </div>
     </section>
+  );
+}
+
+function PhotoFinishButton({ live, apply }: { live: Live; apply: Apply }) {
+  const now = useNow(500);
+  const n = live.buzzLog?.length ?? 0;
+  const on = photoOn(live, now);
+  return (
+    <button className={`h-btn sm${on ? '' : ' ghost'}`} disabled={!n} onClick={() => apply((l, t) => showPhotoFinish(l, !on, t), { undoable: false })} title="Show the buzz order and reaction times on screen (F)">
+      <CameraIcon size={14} /> {on ? 'Hide photo finish' : `Photo finish${n ? ` (${n})` : ''}`} <kbd>F</kbd>
+    </button>
   );
 }
 
@@ -811,6 +846,80 @@ function TickerBreak({ live, apply }: { live: Live; apply: Apply }) {
       <button className="h-btn ghost sm" onClick={() => apply((l) => setScene(l, 'question'))}>
         <ChevronLeft size={14} /> Back to the question
       </button>
+    </div>
+  );
+}
+
+// ── running order (cue list) ─────────────────────────────────────────────────
+function RunningOrder({ comp, live, apply }: { comp: Competition; live: Live; apply: Apply }) {
+  const cues = cuesOf(comp);
+  const go = goAction(comp, live);
+  const auto = !comp.cues?.length;
+  return (
+    <section className="h-card">
+      <h3>
+        <ListOrdered size={14} /> Running order {auto && <small className="h-muted">auto</small>}
+      </h3>
+      <button className="h-go" disabled={!go} onClick={() => go && apply(go.run)} title="Run the next step (G)">
+        <span>GO</span>
+        <small>{go ? go.label : 'End of the running order'}</small>
+        <kbd>G</kbd>
+      </button>
+      <ol className="h-cues">
+        {cues.map((c, i) => (
+          <li key={c.id}>
+            <button className={i === live.cueIdx ? 'on' : i === live.cueIdx + 1 ? 'next' : i < live.cueIdx ? 'done' : ''} onClick={() => apply((l, n) => runCue(comp, l, i, n))} title="Jump to this step">
+              <span className="h-num">{i + 1}</span>
+              <span className="h-grow">
+                <b>{cueLabel(comp, c)}</b>
+                {cueDetail(comp, c) && <small>{cueDetail(comp, c)}</small>}
+              </span>
+              {i === live.cueIdx && <em>LIVE</em>}
+              {i === live.cueIdx + 1 && <em className="nx">NEXT</em>}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// ── links for the presenter tablet and the podium screens ───────────────────
+function ExtraScreens({ comp, screens, copy }: { comp: Competition; screens: Props['screens']; copy: Props['copy'] }) {
+  const open = (url: string, name: string) => window.open(url, name);
+  return (
+    <div className="h-stack">
+      <p className="h-muted">
+        {screens.online
+          ? 'Open these on tablets or phones. The presenter link shows the answers — keep it private.'
+          : 'Online links need the Supabase keys. Without them, these screens only work in other windows of this browser.'}
+      </p>
+      <div className="h-row wrap">
+        <button className="h-btn sm" onClick={() => open(screens.presenter, 'showdown-presenter')}>
+          <Mic size={14} /> Presenter tablet
+        </button>
+        <button className="h-btn ghost sm" disabled={!screens.online} onClick={() => copy(screens.presenter, 'Presenter link')}>
+          <Copy size={14} /> Copy link
+        </button>
+      </div>
+      {comp.teams.length > 0 && (
+        <>
+          <div className="h-sub">Podium screens (one per desk)</div>
+          <div className="h-podlinks">
+            {comp.teams.map((t) => (
+              <div key={t.id} style={{ ['--tc' as string]: t.color }}>
+                <b>{t.short}</b>
+                <button className="h-icon" onClick={() => open(screens.podium(t.short), `showdown-podium-${t.short}`)} title={`Open ${t.short}'s podium screen`}>
+                  <ExternalLink size={13} />
+                </button>
+                <button className="h-icon" disabled={!screens.online} onClick={() => copy(screens.podium(t.short), `${t.short} podium link`)} title="Copy link">
+                  <Copy size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

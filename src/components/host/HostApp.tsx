@@ -121,8 +121,9 @@ export default function HostApp() {
       if (!c || !l) return false;
       const team = c.teams.find((t) => t.key && t.key.toLowerCase() === key);
       if (!team) return false;
-      if (currentRound(c, l)?.type !== 'buzzer' || l.phase !== 'open') return false;
-      apply((x, now) => buzz(c, x, team.id, now));
+      if (currentRound(c, l)?.type !== 'buzzer' || (l.phase !== 'open' && l.phase !== 'buzzed')) return false;
+      // While someone answers, a late press only goes into the photo finish.
+      apply((x, now) => buzz(c, x, team.id, now), { undoable: l.phase === 'open' });
       return true;
     },
     [apply],
@@ -302,7 +303,14 @@ export default function HostApp() {
       )}
 
       {tab === 'live' && (
-        <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} streamLink={online ? `${remoteDisplay}&overlay=1` : null} copy={copy} />
+        <LiveConsole comp={comp} live={live} apply={apply} undo={undo} resetShow={resetShow} onTeamKey={handleTeamKey} streamLink={online ? `${remoteDisplay}&overlay=1` : null}
+          copy={copy}
+          screens={{
+            presenter: `${origin}/presenter?room=${room.code}&key=${room.key}`,
+            podium: (short) => `${origin}/podium?room=${room.code}&team=${encodeURIComponent(short)}`,
+            online,
+          }}
+        />
       )}
       {tab === 'setup' && <Setup comp={comp} updateComp={updateComp} banks={banks} updateBanks={updateBanks} flash={flash} />}
       {tab === 'banks' && <BankManager banks={banks} updateBanks={updateBanks} flash={flash} />}

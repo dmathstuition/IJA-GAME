@@ -215,6 +215,12 @@ export function QuestionList<T extends Q>({
                     </span>
                   )}
                 </div>
+                <input
+                  className="h-input s-notes"
+                  value={q.notes ?? ''}
+                  placeholder="Presenter notes — pronunciation, accepted alternatives, extra facts (only on the presenter tablet)"
+                  onChange={(e) => setQ(q.id, { notes: e.target.value || undefined })}
+                />
               </div>
               <div className="h-stack nogap">
                 <button className="h-icon" onClick={() => onChange((qs) => move(qs, qi, -1))} title="Move up">

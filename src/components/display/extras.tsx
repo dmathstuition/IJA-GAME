@@ -363,3 +363,80 @@ export function HighlightsScene({ comp, live }: P) {
     </div>
   );
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  STINGER — branded logo sweep that covers the cut between two screens
+// ═════════════════════════════════════════════════════════════════════════════
+export function Stinger({ comp }: { comp: Competition }) {
+  const t = { duration: 1.15, times: [0, 0.3, 0.62, 1], ease: 'easeInOut' as const };
+  return (
+    <div className="sd-sting">
+      <motion.div className="sd-sting-band b1" initial={{ x: '-135%' }} animate={{ x: ['-135%', '0%', '0%', '135%'] }} transition={t} />
+      <motion.div className="sd-sting-band b2" initial={{ x: '-135%' }} animate={{ x: ['-135%', '0%', '0%', '135%'] }} transition={{ ...t, duration: 1.2 }} />
+      <motion.div className="sd-sting-band b3" initial={{ x: '-135%' }} animate={{ x: ['-135%', '0%', '0%', '135%'] }} transition={{ ...t, duration: 1.1 }} />
+      <motion.div
+        className="sd-sting-logo"
+        initial={{ scale: 0, rotate: -60, opacity: 0 }}
+        animate={{ scale: [0, 1.15, 1, 0], rotate: [-60, 0, 0, 40], opacity: [0, 1, 1, 0] }}
+        transition={{ duration: 1.15, times: [0.15, 0.35, 0.6, 0.85] }}
+      >
+        <CompEmblem comp={comp} size={190} />
+      </motion.div>
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+//  PHOTO FINISH — who buzzed, in what order, and how close it was
+// ═════════════════════════════════════════════════════════════════════════════
+const PHOTO_MS = 8000;
+export const photoFinishVisible = (live: Live, now: number) => !!live.photoFinishAt && now >= live.photoFinishAt && now < live.photoFinishAt + PHOTO_MS && (live.buzzLog?.length ?? 0) > 0;
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
+const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
+
+export function PhotoFinish({ comp, live }: P) {
+  const log = [...(live.buzzLog ?? [])].sort((a, b) => a.ms - b.ms);
+  const first = log[0]?.ms ?? 0;
+  const span = Math.max(250, (log[log.length - 1]?.ms ?? 0) - first);
+  return (
+    <motion.div className="sd-pf-wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.4 } }}>
+      <motion.div className="sd-pf" initial={{ y: 80, scale: 0.92 }} animate={{ y: 0, scale: 1 }} transition={{ duration: 0.6, ease }}>
+        <div className="sd-pf-head">
+          <span className="sd-pf-flash" />
+          <span className="sd-display">Photo finish</span>
+          <span className="sd-pf-sub">Buzz order · reaction time after the buzzers opened</span>
+        </div>
+        <div className="sd-pf-lanes">
+          {log.map((b, i) => {
+            const t = teamById(comp, b.teamId);
+            if (!t) return null;
+            // Finishing line on the right; later buzzers stop further back.
+            const pos = 93 - ((b.ms - first) / span) * 40;
+            return (
+              <div key={b.teamId} className={`sd-pf-lane${i === 0 ? ' win' : ''}`} style={{ ['--tc' as string]: t.color }}>
+                <div className="sd-pf-rank sd-display">{ORD[i]}</div>
+                <div className="sd-pf-track">
+                  <motion.div className="sd-pf-trail" initial={{ width: '0%' }} animate={{ width: `${pos}%` }} transition={{ delay: 0.5 + i * 0.12, duration: 0.9 + (b.ms - first) / 1500, ease: [0.2, 0.7, 0.2, 1] }}>
+                    <span className="sd-pf-token">
+                      <TeamEmblem team={t} size={74} />
+                    </span>
+                  </motion.div>
+                </div>
+                <motion.div className="sd-pf-time sd-display" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 1.4 + i * 0.25 }}>
+                  {secs(b.ms)}
+                  {i > 0 && <small>+{secs(b.ms - first)}</small>}
+                </motion.div>
+              </div>
+            );
+          })}
+        </div>
+        {log.length > 1 && log[1].ms - first < 150 && (
+          <motion.div className="sd-pf-close sd-display" initial={{ scale: 0, rotate: -8 }} animate={{ scale: 1, rotate: -4 }} transition={{ delay: 2.2, type: 'spring', stiffness: 260, damping: 12 }}>
+            Won by {Math.max(1, Math.round((log[1].ms - first) / 10))} hundredth{Math.round((log[1].ms - first) / 10) === 1 ? '' : 's'}!
+          </motion.div>
+        )}
+      </motion.div>
+    </motion.div>
+  );
+}

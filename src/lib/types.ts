@@ -25,6 +25,8 @@ export interface Question {
   points?: number;
   /** Overrides the round's timer (seconds) for this question. */
   time?: number;
+  /** Only on the presenter's tablet: pronunciation, extra facts, accepted alternatives. */
+  notes?: string;
 }
 
 export interface Round {
@@ -122,6 +124,10 @@ export interface ShowSettings {
   musicVolume: number;
   /** Seconds each sponsor slide stays up. */
   slideSecs: number;
+  /** Branded logo sweep between screens. */
+  stinger: boolean;
+  /** Show the buzz "photo finish" (order and times) after a buzzer question is won. */
+  photoFinish: boolean;
 }
 
 /** A saved set of questions (a subject / section) kept across competitions. */
@@ -151,6 +157,27 @@ export interface Competition {
   music: Partial<Record<MusicSlot, MusicTrack>>;
   /** Sponsor adverts shown between rounds and during breaks. */
   slides: SponsorSlide[];
+  /** The running order. Empty = build it automatically from the rounds. */
+  cues: Cue[];
+}
+
+/** One step of the running order; GO runs the next one. */
+export type CueKind = 'countdown' | 'welcome' | 'walkons' | 'teams' | 'round' | 'scores' | 'break' | 'sponsors' | 'camera' | 'highlights' | 'champion' | 'hold';
+export interface Cue {
+  id: string;
+  kind: CueKind;
+  /** For 'round'. */
+  roundId?: string;
+  /** Minutes for 'countdown' and 'break' (0 = no clock). */
+  minutes?: number;
+  /** Title for 'break' / 'countdown', or a note for the operator. */
+  label?: string;
+}
+
+/** One school's buzz in the current race, in ms after the buzzers opened. */
+export interface BuzzTime {
+  teamId: string;
+  ms: number;
 }
 
 export type Scene =
@@ -271,6 +298,12 @@ export interface Live {
   /** Uploaded music on/off (the display picks the track from the scene). */
   music: boolean;
   stats: ShowStats;
+  /** Every buzz in the current race (winner and the ones just behind), for the photo finish. */
+  buzzLog: BuzzTime[];
+  /** When the photo finish was put on screen (host clock); null = hidden. */
+  photoFinishAt: number | null;
+  /** Position in the running order (-1 = not started). */
+  cueIdx: number;
 }
 
 /** What phones receive — never contains answers. */
@@ -289,4 +322,13 @@ export interface PadState {
   directedTo: string | null;
   isBonus: boolean;
   scores: Record<string, number>;
+  /** Teams judged right, once the answer is revealed. */
+  correctTeams: string[];
+  buzzLog: BuzzTime[];
+  /** The answer clock (no content, just time). */
+  timer: Timer | null;
+  /** Team whose rapid-fire turn is running. */
+  rapidTeam: string | null;
+  /** Points each team got on the last judged answer, for the podium "+20". */
+  lastAward: { teamId: string; delta: number; id: string } | null;
 }

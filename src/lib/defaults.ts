@@ -56,6 +56,8 @@ export const DEFAULT_SETTINGS: ShowSettings = {
   fullNames: true,
   musicVolume: 0.6,
   slideSecs: 8,
+  stinger: true,
+  photoFinish: true,
 };
 
 export const emptyStats = (): ShowStats => ({ roundPts: {}, right: {}, tries: {}, buzzWins: {}, fastest: null, bonusWins: {}, rapidBest: null });
@@ -70,6 +72,7 @@ export function normalizeCompetition(input: Competition): Competition {
     settings: { ...DEFAULT_SETTINGS, ...(c.settings ?? {}) },
     music: c.music ?? {},
     slides: c.slides ?? [],
+    cues: c.cues ?? [],
     rounds: (c.rounds ?? []).map((r) => ({
       ...newRound(r.type),
       ...r,
@@ -144,6 +147,7 @@ export function sampleCompetition(): Competition {
     settings: { ...DEFAULT_SETTINGS },
     music: {},
     slides: [],
+    cues: [],
   };
 }
 
@@ -182,5 +186,8 @@ export function freshLive(comp: Competition): Live {
     countdownLabel: 'The show starts in',
     music: true,
     stats: emptyStats(),
+    buzzLog: [],
+    photoFinishAt: null,
+    cueIdx: -1,
   };
 }

@@ -237,5 +237,10 @@ export function toPadState(comp: Competition, live: Live): PadState {
     directedTo: live.directedTo,
     isBonus: live.isBonus,
     scores: live.scores,
+    correctTeams: live.phase === 'revealed' ? live.correctTeams : [],
+    buzzLog: live.buzzLog ?? [],
+    timer: live.timer,
+    rapidTeam: live.rapid?.teamId ?? null,
+    lastAward: live.awards.length ? (({ teamId, delta, id }) => ({ teamId, delta, id }))(live.awards[live.awards.length - 1]) : null,
   };
 }
