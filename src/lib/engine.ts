@@ -111,6 +111,8 @@ function cleared(phase: Phase = 'idle'): Partial<Live> {
     isBonus: false,
     bonusFrom: null,
     passes: 0,
+    buzzLog: [],
+    photoFinishAt: null,
   };
 }
 
@@ -173,19 +175,29 @@ export function reveal(live: Live): Live {
 export function openBuzzers(comp: Competition, live: Live, now: number): Live {
   const round = currentRound(comp, live);
   if (!round) return live;
-  return bump(live, { scene: 'question', phase: 'open', buzzedTeam: null, openedAt: now, timer: startTimer(timeFor(round, currentQuestion(comp, live)), now) });
+  return bump(live, { scene: 'question', phase: 'open', buzzedTeam: null, openedAt: now, buzzLog: [], photoFinishAt: null, timer: startTimer(timeFor(round, currentQuestion(comp, live)), now) });
 }
 
+/** Puts the buzz order and times on screen (or takes them off). */
+export const showPhotoFinish = (live: Live, on: boolean, now: number): Live => bump(live, { photoFinishAt: on ? now : null });
+
 export function buzz(comp: Competition, live: Live, teamId: string, now: number): Live {
+  const log = live.buzzLog ?? [];
+  const ms = live.openedAt ? now - live.openedAt : null;
+  // Someone already holds the floor: just note how far behind this school was.
+  if (live.phase === 'buzzed' && !live.isBonus && ms !== null && !log.some((b) => b.teamId === teamId) && !live.lockedOut.includes(teamId) && log.length) {
+    return bump(live, { buzzLog: [...log, { teamId, ms }] });
+  }
   if (live.phase !== 'open' || live.buzzedTeam || live.lockedOut.includes(teamId)) return live;
   let stats = count(statsOf(live), 'buzzWins', teamId);
-  const ms = live.openedAt ? now - live.openedAt : null;
   if (ms !== null && ms >= 0 && (!stats.fastest || ms < stats.fastest.ms)) stats = { ...stats, fastest: { teamId, ms, roundIdx: live.roundIdx, qIdx: live.qIdx } };
   return bump(live, {
     stats,
     phase: 'buzzed',
     buzzedTeam: teamId,
     buzzOrder: [...live.buzzOrder, teamId],
+    buzzLog: ms !== null && ms >= 0 ? [{ teamId, ms }] : [],
+    photoFinishAt: null,
     timer: startTimer(comp.settings.answerSecs, now),
     buzzSeq: live.buzzSeq + 1,
   });
@@ -201,7 +213,9 @@ export function judgeBuzz(comp: Competition, live: Live, correct: boolean, now: 
     const awarded = { ...live, ...withAward(live, team, pts, now) };
     let stats = judged(awarded, team, true);
     if (live.isBonus) stats = count(stats, 'bonusWins', team);
-    return bump(awarded, { phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null, stats });
+    // A close race gets the photo finish a moment after the points land.
+    const close = comp.settings.photoFinish && !live.isBonus && (live.buzzLog ?? []).length >= 2;
+    return bump(awarded, { phase: 'revealed', timer: null, correctTeams: [team], buzzedTeam: null, stats, photoFinishAt: close ? now + 1400 : live.photoFinishAt });
   }
   const lockedOut = [...live.lockedOut, team];
   // Bonus attempts are never penalised; optionally never push a score below zero.
@@ -232,6 +246,7 @@ export function judgeBuzz(comp: Competition, live: Live, correct: boolean, now: 
     lockedOut,
     buzzedTeam: null,
     openedAt: everyoneOut ? live.openedAt : now,
+    buzzLog: everyoneOut ? live.buzzLog : [],
     phase: everyoneOut ? 'reading' : 'open',
     timer: everyoneOut ? null : startTimer(timeFor(round, q), now),
   });

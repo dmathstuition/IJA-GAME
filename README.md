@@ -2,12 +2,14 @@
 
 Free, broadcast-style quiz competitions for schools: buzzer, multiple-choice, rapid-fire and theory rounds. It comes with a cinematic audience display, a host console and phone buzzers. There are no accounts and no database.
 
-| Page       | What it is                                                                                      |
-| ---------- | ----------------------------------------------------------------------------------------------- |
-| `/`        | Landing page                                                                                    |
-| `/host`    | Host console. **Setup** (branding, schools, rounds, questions, backup) and **Live control**     |
-| `/display` | Audience display: a fixed 1920×1080 stage scaled to any projector, with animation and sound     |
-| `/buzz`    | Team buzzer for phones: room code → pick school → BUZZ / A–D                                    |
+| Page         | What it is                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| `/`          | Landing page                                                                                |
+| `/host`      | Host console. **Setup** (branding, schools, rounds, questions, backup) and **Live control** |
+| `/display`   | Audience display: a fixed 1920×1080 stage scaled to any projector, with animation and sound |
+| `/buzz`      | Team buzzer for phones: room code → pick school → BUZZ / A–D                                |
+| `/podium`    | Podium screen for each school's desk: name, live score, position, lights up on buzz         |
+| `/presenter` | Presenter tablet: question, answer, pronunciation notes, scores and what's next (private)   |
 
 ## Running an event
 
@@ -19,6 +21,7 @@ Free, broadcast-style quiz competitions for schools: buzzer, multiple-choice, ra
    - **C** / **X** mark an answer correct / wrong.
    - **R** reveals the answer.
    - **← / →** move between questions.
+   - **G** runs the next step of the running order; **F** shows the buzz photo finish.
    - **Ctrl+Z** undoes the last action.
    - School keys (1, 2, 3… by default) are keyboard buzzers. They work in the host window and in the display window.
 
@@ -27,7 +30,7 @@ Free, broadcast-style quiz competitions for schools: buzzer, multiple-choice, ra
 - **Buzzer**: the first school to buzz answers within the answer time (10 seconds by default). A wrong answer costs the penalty and locks that school out. Then either the buzzers re-open for everyone else, or, with **bonus pass-over** on, the question goes straight to the next school as a bonus.
 - **Multiple choice**: every school locks in A–D, from a phone or by the host tapping for them. On reveal, the correct option lights up, shows who picked what, and scores automatically.
 - **Rapid fire**: one school sits in the hot seat against the clock. Questions come from a shared pool, and each turn continues where the last one stopped.
-- **Theory / on-stage**: either *one school per question* (with optional bonus pass-over) or *all schools* (each school is marked out of the maximum).
+- **Theory / on-stage**: either _one school per question_ (with optional bonus pass-over) or _all schools_ (each school is marked out of the maximum).
 
 ### Bonus pass-over (optional, per round)
 
@@ -38,7 +41,7 @@ Turn it on for a buzzer round or a one-school-per-question theory round. Set the
 The **Question bank** tab keeps question sets per subject or section (Mathematics, Current Affairs, Junior Science…). They are saved in the browser and shared by every competition, so starting a new competition does not lose them.
 
 - In any round, use **Save to bank…** to keep its questions. Duplicates (same text) are skipped.
-- Use **Add from bank…** to pull questions in: tick them, select all, or pick N at random. Questions you add are marked *used*, and you can hide used ones so the next event gets fresh questions. **Reset “used”** clears the marks.
+- Use **Add from bank…** to pull questions in: tick them, select all, or pick N at random. Questions you add are marked _used_, and you can hide used ones so the next event gets fresh questions. **Reset “used”** clears the marks.
 - Import a CSV/JSON file or an old competition backup straight into new banks. **Export all** saves every bank to one file.
 
 ### Show settings
@@ -61,21 +64,22 @@ Under **Setup → Show settings** you can change:
 
 The browser asks once for camera permission on the display computer. Move the mouse on the display to show a small picker in the bottom-left corner. Use it to choose the camera and to mirror the picture.
 
-**Live streaming (YouTube, Facebook…) with OBS.** Click **Copy streaming overlay link (OBS)** and add it in OBS as a *Browser source* at 1920×1080, above your camera source. The overlay is transparent wherever the camera should show (with Full + question or Camera only) and solid for full-screen graphics such as the leaderboard and the champion screen. For the Corner layout, size a second camera source in OBS to fit the box. The overlay link carries the secret display key, so keep it private. It needs the online keys below.
+**Live streaming (YouTube, Facebook…) with OBS.** Click **Copy streaming overlay link (OBS)** and add it in OBS as a _Browser source_ at 1920×1080, above your camera source. The overlay is transparent wherever the camera should show (with Full + question or Camera only) and solid for full-screen graphics such as the leaderboard and the champion screen. For the Corner layout, size a second camera source in OBS to fit the box. The overlay link carries the secret display key, so keep it private. It needs the online keys below.
 
 ## Show polish
 
-- **Countdown to show start**: on the Live tab, under *Show opening & music*, set a countdown in minutes or to a time of day (for example 10:00). The display shows flipping digits, the school logos and your sponsors while guests arrive. Space goes to the welcome screen.
-- **Walk-on intros**: in Setup, click the person button next to a school to add a team photo, a tagline and up to six contestants, each with a photo and a role. On the Live tab, tap a school under *Walk-on intros*; Space moves on to the next school, and after the last one it shows all the teams. A school with no contestants gets a big "Let's hear it for…" instead.
-- **Music**: upload four looping tracks in Setup → *Music & sponsor slides*:
+- **Countdown to show start**: on the Live tab, under _Show opening & music_, set a countdown in minutes or to a time of day (for example 10:00). The display shows flipping digits, the school logos and your sponsors while guests arrive. Space goes to the welcome screen.
+- **Walk-on intros**: in Setup, click the person button next to a school to add a team photo, a tagline and up to six contestants, each with a photo and a role. On the Live tab, tap a school under _Walk-on intros_; Space moves on to the next school, and after the last one it shows all the teams. A school with no contestants gets a big "Let's hear it for…" instead.
+- **Music**: upload four looping tracks in Setup → _Music & sponsor slides_:
   - Opening plays on the countdown and welcome screens.
   - Walk-on plays on the school intros.
   - Break plays on breaks, sponsor slides and hold.
   - Champion plays on the winner screen (after the drum roll) and on highlights.
 
   Music fades between screens and stays silent during questions. The host can switch it off live, and the display's mute button silences it too.
-- **Sponsor slides**: upload adverts (up to 20) with optional captions. The *Sponsors* screen plays them as a slideshow, and every screen shows the same slide at the same time.
-- **Highlights**: at the end, the *Highlights* screen awards cards for:
+
+- **Sponsor slides**: upload adverts (up to 20) with optional captions. The _Sponsors_ screen plays them as a slideshow, and every screen shows the same slide at the same time.
+- **Highlights**: at the end, the _Highlights_ screen awards cards for:
   - top scorers
   - fastest fingers (the quickest buzz)
   - sharpest shooters (best accuracy)
@@ -85,10 +89,19 @@ The browser asks once for camera permission on the display computer. Move the mo
   - rapid-fire record
 
   Stats are collected automatically as you play.
+
 - **Maths**: in questions and options, type `x^2`, `x_1`, `sqrt(16)`, `√2` or `frac{1}{2}` to get proper powers, subscripts, roots and fractions. The toolbar above the questions inserts them for you, and a preview shows under the question.
 - **Install as an app**: on Chrome or Edge, click **Install app** on the host console (or use the install icon in the address bar). After the first visit, the host, display and buzzer pages open even with no internet at the venue.
 
 Photos, slides and music are stored in the browser (IndexedDB), not in the setup itself, so the setup stays small enough to sync. A remote display downloads each file from the host once, the first time it needs it, then keeps it. **Export backup** includes them, so you can move a full show to another laptop.
+
+## Staging like a TV show
+
+- **Running order and GO**: the show is a list of steps (countdown, welcome, walk-ons, each round, leaderboards, a break, highlights, champion). Press **GO** (or **G**) on the Live tab to run the next one. The list marks the step that is LIVE and the one that is NEXT, and you can click any step to jump to it. It is built automatically from your rounds. Under **Setup → Running order** you can customise it, adding breaks, sponsor slides or camera shots.
+- **Branded transitions**: a logo sweep in your theme colours covers every change of screen, so the cut is hidden. Turn it off under Show settings.
+- **Buzz photo finish**: when two or more schools buzz, the display shows the buzz order and reaction times to the hundredth of a second ("Won by 15 hundredths!") shortly after the points land. **F** shows or hides it, and the button in the Buzzers card does the same.
+- **Podium screens**: open `/podium` on a tablet or phone on each school's desk, using the links under **Presenter & podium screens**. Each one shows the school's code, name, live score and position. It pulses when the buzzers open, flashes in the school's colour when they buzz, goes red when they're locked out, and goes green with "+20" when they score. Double-tap for full screen; the screen stays awake.
+- **Presenter tablet**: `/presenter` gives the quiz master the question in large type, the answer, your **presenter notes** (pronunciation, accepted alternatives, extra facts, typed under each question), who is answering, the clock, scores and what comes next. On other screens it shows a script (welcome lines, school names and contestants, round rules). It shows the answers, so keep the link private.
 
 ## Offline and online
 
@@ -117,6 +130,7 @@ Built with Next.js 15 (App Router), React 19, `motion` for animation, `lucide-re
 ```
 src/lib/types.ts         domain model (Competition, Live, PadState)
 src/lib/engine.ts        pure state transitions for every round type
+src/lib/cues.ts          running order (automatic list, labels, GO)
 src/lib/sync.ts          BroadcastChannel + Supabase Realtime transport
 src/lib/storage.ts       localStorage, backup, CSV/JSON question import, image compression
 src/lib/sound.ts         synthesised SFX
@@ -125,4 +139,5 @@ src/components/MathText.tsx  powers, roots and fractions in question text
 src/components/display/  the broadcast graphics (scenes, lower third, effects, live camera)
 src/components/host/     host console (live control, setup, question banks)
 src/components/buzz/     phone buzzer
+src/components/podium/   podium screens and the presenter tablet
 ```

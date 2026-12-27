@@ -1,7 +1,7 @@
 // Showdown offline support. The app's pages and their code are kept on this device,
 // so the host, display and keyboard buzzers still open at a venue with no internet.
-const VERSION = 'showdown-v1';
-const PAGES = ['/', '/host', '/display', '/buzz'];
+const VERSION = 'showdown-v2';
+const PAGES = ['/', '/host', '/display', '/buzz', '/podium', '/presenter'];
 const EXTRA = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 async function precache() {

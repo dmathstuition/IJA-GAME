@@ -1446,3 +1446,159 @@ kbd {
     min-width: 0;
   }
 }
+
+/* ── running order / GO ─────────────────────────────────────────────────── */
+.h-go {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #18c46f, #0f9c58);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(24, 196, 111, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  text-align: left;
+}
+.h-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.h-go:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  cursor: default;
+  color: var(--dim);
+}
+.h-go span {
+  font-family: var(--font-d);
+  font-size: 34px;
+  line-height: 1;
+  letter-spacing: 2px;
+}
+.h-go small {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+.h-go kbd {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+}
+.h-cues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 300px;
+  overflow: auto;
+}
+.h-cues button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.h-cues button:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.h-cues button b {
+  display: block;
+  font-size: 13px;
+}
+.h-cues button small {
+  display: block;
+  font-size: 11px;
+  color: var(--dim);
+}
+.h-cues button.done {
+  opacity: 0.45;
+}
+.h-cues button.on {
+  border-color: rgba(255, 77, 109, 0.6);
+  background: rgba(255, 77, 109, 0.12);
+}
+.h-cues button.on .h-num {
+  background: var(--bad);
+}
+.h-cues button.next {
+  border-color: rgba(34, 224, 138, 0.45);
+}
+.h-cues em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bad);
+}
+.h-cues em.nx {
+  background: rgba(34, 224, 138, 0.2);
+  color: var(--good);
+}
+.h-podlinks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+.h-podlinks div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 9px;
+  border-left: 4px solid var(--tc);
+  background: rgba(255, 255, 255, 0.04);
+}
+.h-podlinks b {
+  flex: 1;
+  font-size: 13px;
+}
+.s-cues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.s-cues.auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 12px;
+  color: var(--dim);
+}
+.s-cues.auto li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.s-cue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.s-cue select.h-input:first-of-type {
+  width: 160px;
+}
+.s-notes {
+  margin-top: 6px;
+  font-size: 12.5px;
+  border-style: dashed;
+}

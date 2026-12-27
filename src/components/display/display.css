@@ -1357,3 +1357,183 @@
 .sd-lite .sd-kenburns {
   animation: none;
 }
+
+/* ── Stinger (scene transition) ────────────────────────────────────────── */
+.sd-sting {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.sd-sting-band {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: -15%;
+  right: -15%;
+  transform-origin: center;
+}
+.sd-sting-band.b1 {
+  background: linear-gradient(100deg, transparent 0 8%, var(--accent2) 8% 30%, transparent 30%);
+  filter: drop-shadow(0 0 40px var(--accent2));
+  clip-path: polygon(10% 0, 40% 0, 30% 100%, 0 100%);
+}
+.sd-sting-band.b2 {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #ff7a00));
+  clip-path: polygon(22% 0, 100% 0, 100% 100%, 12% 100%);
+  box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.25);
+}
+.sd-sting-band.b3 {
+  background: #040820;
+  clip-path: polygon(30% 0, 100% 0, 100% 100%, 20% 100%);
+  opacity: 0.94;
+}
+.sd-sting-logo {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 20px 50px rgba(0, 0, 0, 0.6));
+}
+
+/* ── Photo finish ──────────────────────────────────────────────────────── */
+.sd-pf-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 38;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 50%, rgba(3, 7, 32, 0.82), rgba(3, 7, 32, 0.95));
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.sd-pf {
+  position: relative;
+  width: 1500px;
+  padding: 34px 44px 96px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, rgba(20, 28, 70, 0.96), rgba(8, 12, 36, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.sd-pf-head {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  margin-bottom: 26px;
+}
+.sd-pf-head .sd-display {
+  font-size: 84px;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 0 40px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.sd-pf-sub {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--accent2);
+}
+.sd-pf-flash {
+  position: fixed;
+  inset: 0;
+  background: #fff;
+  animation: sd-pf-flash 0.7s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes sd-pf-flash {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+.sd-pf-lanes {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sd-pf-lane {
+  display: grid;
+  grid-template-columns: 110px 1fr 190px;
+  column-gap: 30px;
+  align-items: center;
+  gap: 20px;
+  height: 96px;
+}
+.sd-pf-rank {
+  font-size: 54px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.sd-pf-lane.win .sd-pf-rank {
+  color: var(--accent);
+}
+.sd-pf-track {
+  position: relative;
+  height: 100%;
+  border-radius: 14px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 80px), rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sd-pf-trail {
+  position: relative;
+  height: 100%;
+  border-radius: 14px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tc) 55%, transparent));
+}
+.sd-pf-token {
+  position: absolute;
+  right: -37px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.sd-pf-lane.win .sd-pf-token {
+  filter: drop-shadow(0 0 24px var(--tc));
+}
+.sd-pf-time {
+  font-size: 58px;
+  line-height: 1;
+  display: flex;
+  flex-direction: column;
+}
+.sd-pf-time small {
+  font-family: var(--font-b);
+  font-size: 22px;
+  font-weight: 800;
+  color: #ff8a9b;
+  letter-spacing: 1px;
+}
+/* chequered finish line inside each lane */
+.sd-pf-track::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
+  left: 93%;
+  width: 6px;
+  margin-left: -3px;
+  background: repeating-linear-gradient(180deg, #fff 0 12px, #111 12px 24px);
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.45);
+  border-radius: 3px;
+}
+.sd-pf-token {
+  z-index: 1;
+}
+.sd-pf-close {
+  position: absolute;
+  right: 44px;
+  bottom: 22px;
+  padding: 10px 26px;
+  border-radius: 12px;
+  font-size: 40px;
+  color: #1b1200;
+  background: var(--accent);
+  box-shadow: 0 10px 40px color-mix(in srgb, var(--accent) 50%, transparent);
+}
